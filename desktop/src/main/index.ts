@@ -68,7 +68,21 @@ function createWindow(): void {
     if (startMinimized) {
       // Straight to the taskbar (the Dock on a Mac), without taking focus.
       startMinimized = false
-      win?.minimize()
+      if (process.platform === 'win32') {
+        // A window that was never on screen has no picture for Alt+Tab or the taskbar preview (Windows
+        // shows a stretched icon until it's opened). So draw it once, invisibly, then minimize it.
+        const w = win
+        if (!w) return
+        w.setOpacity(0)
+        w.showInactive()
+        setTimeout(() => {
+          if (w.isDestroyed()) return
+          w.minimize()
+          w.setOpacity(1)
+        }, 400)
+      } else {
+        win?.minimize()
+      }
     } else {
       win?.show()
     }

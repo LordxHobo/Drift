@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 75,
+      "date": "2026-11-29",
+      "title": "Alt+Tab preview fix",
+      "notes": [
+        {
+          "text": "When Drift starts minimized with Windows, Alt+Tab and the taskbar now show the real window instead of a green placeholder.",
+          "platforms": ["desktop"]
+        }
+      ]
+    },
+    {
       "id": 74,
       "date": "2026-11-25",
       "title": "Drag songs onto playlists",
