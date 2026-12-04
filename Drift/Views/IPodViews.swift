@@ -180,16 +180,21 @@ struct IPodRoot: View {
                 .padding(.bottom, 18)
             }
         case .summoned:
-            // Swipe to flip, tap to open; hold anywhere for a wheel under your thumb.
+            // Touch anywhere and a full click wheel appears under your thumb.
             VStack(spacing: 0) {
                 header
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay {
-                        // Lists scroll and take taps themselves (IPodTapList); covers and Now playing: swipes.
-                        if !screenIsList {
-                            IPodGestures(axis: swipeAxis, summon: true, onTurn: turn, onTap: select)
-                        }
+                        IPodSummonedWheel(
+                            onTurn: turn,
+                            onMenu: menu,
+                            onSelect: select,
+                            onPrevious: { player.skipToPrevious() },
+                            onNext: { player.next() },
+                            onPlayPause: { player.togglePlay() },
+                            playing: player.isPlaying
+                        )
                     }
                 IPodMiniBar(open: openNowPlaying)
             }
@@ -220,25 +225,6 @@ struct IPodRoot: View {
         }
     }
 
-    private var screenIsList: Bool {
-        switch screen {
-        case .menu, .songs: true
-        default: false
-        }
-    }
-
-    /// The summoned wheel's lists: a tap on a row opens that row.
-    private func tapped(_ i: Int) {
-        picks[picks.count - 1] = i
-        select()
-    }
-
-    /// Which way swiping flips: sideways through covers, up and down through lists.
-    private var swipeAxis: Axis {
-        if case .covers = screen { return .horizontal }
-        return .vertical
-    }
-
     private func openNowPlaying() {
         guard player.current != nil, screen != .nowPlaying else { return }
         IPodFeel.pressed()
@@ -250,8 +236,8 @@ struct IPodRoot: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                // The click wheel has Menu on its ring; the other styles go back from here.
-                if settings.ipodStyle != .wheel, stack.count > 1 {
+                // The click wheels (fixed and summoned) have Menu on the ring; the other styles go back from here.
+                if settings.ipodStyle != .wheel, settings.ipodStyle != .summoned, stack.count > 1 {
                     Button {
                         IPodFeel.pressed()
                         menu()
@@ -323,11 +309,7 @@ struct IPodRoot: View {
         switch screen {
         case .menu:
             let rows = menuItems.map { ($0.id, $0.title, String?.none, String?.none) }
-            if settings.ipodStyle == .summoned {
-                IPodTapList(rows: rows, selected: pick, onTap: tapped, onTurn: turn)
-            } else {
-                IPodList(rows: rows, selected: pick)
-            }
+            IPodList(rows: rows, selected: pick)
         case .covers(let shelf):
             let items = covers(shelf)
             if items.isEmpty {
@@ -343,11 +325,7 @@ struct IPodRoot: View {
                 Text("No songs.").foregroundStyle(Theme.muted)
             } else {
                 let rows = tracks.enumerated().map { i, t in ("\(i)-\(t.id)", t.title, Optional(t.artist), t.duration.map { time($0) }) }
-                if settings.ipodStyle == .summoned {
-                    IPodTapList(rows: rows, selected: min(pick, tracks.count - 1), onTap: tapped, onTurn: turn)
-                } else {
-                    IPodList(rows: rows, selected: min(pick, tracks.count - 1))
-                }
+                IPodList(rows: rows, selected: min(pick, tracks.count - 1))
             }
         case .nowPlaying:
             IPodNowPlaying(seeking: seeking)
@@ -676,6 +654,10 @@ struct ClickWheel: View {
     var playing: Bool
     /// Degrees per step (about 24 steps a turn, like the iPod).
     var step: Double = 15
+    /// Room at the sides (none when the wheel floats, in the summoned style).
+    var inset: CGFloat = 40
+    /// Called whenever the wheel is touched (the summoned wheel stays while it's in use).
+    var onActive: () -> Void = {}
     @State private var last: Double?
     @State private var turned: Double = 0
     @State private var finger: Double?
@@ -731,7 +713,7 @@ struct ClickWheel: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .frame(maxWidth: 300)
-        .padding(.horizontal, 40)
+        .padding(.horizontal, inset)
     }
 
     private func ringButton(_ text: String?, system: String?, label: String, action: @escaping () -> Void) -> some View {
@@ -755,6 +737,7 @@ struct ClickWheel: View {
     }
 
     private func drag(_ p: CGPoint, center c: CGPoint, radius r: CGFloat) {
+        onActive()
         let dx = p.x - c.x, dy = p.y - c.y
         // Turning starts outside the centre button.
         guard dx * dx + dy * dy > (r * 0.2) * (r * 0.2) else { return }
@@ -1258,110 +1241,108 @@ private struct IPodArcDial: View {
     }
 }
 
+// MARK: The summoned wheel
 
-// MARK: The summoned wheel's lists
-
-/// A normal list (scroll it, tap a row to open it); touch and hold anywhere for the wheel, which moves the
-/// highlight while the list stays put.
-private struct IPodTapList: View {
-    let rows: [(String, String, String?, String?)]
-    let selected: Int
-    var onTap: (Int) -> Void
+/// Touch anywhere and a full click wheel appears right under your thumb: keep circling to scroll, then the
+/// centre selects, Menu goes back, and the sides and bottom skip and play or pause, like the iPod. It stays
+/// a couple of seconds after you let go (so you can press its buttons), and a touch elsewhere moves it there.
+private struct IPodSummonedWheel: View {
     var onTurn: (Int) -> Void
-    @State private var wheel: CGPoint?
+    var onMenu: () -> Void
+    var onSelect: () -> Void
+    var onPrevious: () -> Void
+    var onNext: () -> Void
+    var onPlayPause: () -> Void
+    var playing: Bool
+    @State private var at: CGPoint?
     @State private var finger: Double?
-    @State private var turns = IPodTurns(step: 22)
-    private let radius: CGFloat = 105
-    private var accent: Color { AppSettings.shared.accent }
+    @State private var holding = false
+    @State private var turns = IPodTurns(step: 15)
+    /// Bumped on every use: the wheel fades a while after the last one.
+    @State private var used = 0
+    private let size: CGFloat = 240
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(Array(rows.enumerated()), id: \.element.0) { i, row in
-                        Button {
-                            IPodFeel.pressed()
-                            onTap(i)
-                        } label: {
-                            let on = i == selected
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.1).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                    if let sub = row.2 {
-                                        Text(sub).font(.system(size: 12)).lineLimit(1).opacity(0.7)
-                                    }
-                                }
-                                Spacer(minLength: 8)
-                                if let trailing = row.3 {
-                                    Text(trailing).font(.system(size: 13).monospacedDigit()).opacity(0.7)
-                                } else if row.2 == nil {
-                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).opacity(0.6)
-                                }
-                            }
-                            .foregroundStyle(on ? Color.black : Theme.text)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 46)
-                            .background(on ? accent : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .id(i)
-                    }
+        GeometryReader { geo in
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in changed(v, in: geo.size) }
+                        .onEnded { _ in
+                            holding = false
+                            withAnimation(.easeOut(duration: 0.2)) { finger = nil }
+                            used += 1
+                        })
+                if at == nil {
+                    Text("Touch anywhere for the wheel")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 10)
+                        .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .scrollDisabled(wheel != nil)
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.28, maximumDistance: 10)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { value in
-                        guard case .second(true, let drag?) = value else { return }
-                        if wheel == nil {
-                            turns.reset()
-                            IPodFeel.pressed()
-                            withAnimation(.easeOut(duration: 0.15)) { wheel = drag.startLocation }
-                        }
-                        guard let w = wheel else { return }
-                        let dx = drag.location.x - w.x, dy = drag.location.y - w.y
-                        guard dx * dx + dy * dy > 400 else { return }
-                        let angle = atan2(dy, dx) * 180 / .pi
-                        finger = angle
-                        let n = turns.feed(angle)
-                        if n != 0 { onTurn(n) }
-                    }
-                    .onEnded { _ in
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            wheel = nil
-                            finger = nil
-                        }
-                    }
-            )
-            .overlay {
-                if let w = wheel {
-                    ZStack {
-                        Circle()
-                            .fill(Theme.surface.opacity(0.92))
-                            .overlay(Circle().stroke(accent, lineWidth: 2))
-                            .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
+                if let at {
+                    ClickWheel(
+                        onTurn: { onTurn($0); used += 1 },
+                        onMenu: { used += 1; onMenu() },
+                        onSelect: { used += 1; onSelect() },
+                        onPrevious: { used += 1; onPrevious() },
+                        onNext: { used += 1; onNext() },
+                        onPlayPause: { used += 1; onPlayPause() },
+                        playing: playing,
+                        inset: 0,
+                        onActive: { used += 1 }
+                    )
+                    .frame(width: size, height: size)
+                    .overlay {
+                        // Where the thumb is while it's still on the touch that brought the wheel up.
                         if let finger {
                             Circle()
-                                .fill(accent)
-                                .frame(width: 14, height: 14)
-                                .offset(y: -(radius - 18))
+                                .fill(AppSettings.shared.accent)
+                                .frame(width: 12, height: 12)
+                                .offset(y: -(size / 2 - 22))
                                 .rotationEffect(.degrees(finger + 90))
+                                .allowsHitTesting(false)
                         }
                     }
-                    .frame(width: radius * 2, height: radius * 2)
-                    .position(w)
-                    .allowsHitTesting(false)
+                    .position(at)
                     .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
-            .onChange(of: selected) { _, new in
-                // The wheel moved the highlight: keep it in view.
-                if wheel != nil { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(new, anchor: .center) } }
-            }
         }
+        .task(id: used) {
+            guard at != nil else { return }
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled, !holding else { return }
+            withAnimation(.easeOut(duration: 0.25)) { at = nil }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Select") { onSelect() }
+        .accessibilityAction(named: "Menu") { onMenu() }
+        .accessibilityAdjustableAction { direction in
+            onTurn(direction == .increment ? 1 : -1)
+        }
+    }
+
+    private func changed(_ v: DragGesture.Value, in area: CGSize) {
+        if !holding {
+            // A new touch: the wheel comes up (or moves) right there, kept fully on screen.
+            holding = true
+            let r = size / 2 + 6
+            let x = min(max(v.startLocation.x, r), max(r, area.width - r))
+            let y = min(max(v.startLocation.y, r), max(r, area.height - r))
+            turns.reset()
+            if at == nil { IPodFeel.pressed() }
+            withAnimation(.easeOut(duration: 0.12)) { at = CGPoint(x: x, y: y) }
+        }
+        guard let w = at else { return }
+        let dx = v.location.x - w.x, dy = v.location.y - w.y
+        // Turning starts outside the centre button.
+        guard dx * dx + dy * dy > 26 * 26 else { return }
+        let angle = atan2(dy, dx) * 180 / .pi
+        finger = angle
+        let n = turns.feed(angle)
+        if n != 0 { onTurn(n) }
     }
 }

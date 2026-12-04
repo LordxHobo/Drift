@@ -43,7 +43,7 @@ enum IPodStyle: String, CaseIterable {
     var detail: String {
         switch self {
         case .wheel: "Cover Flow and a full click wheel."
-        case .summoned: "All covers; hold anywhere for a wheel."
+        case .summoned: "Touch anywhere for a click wheel under your thumb."
         case .crate: "Flip through sleeves; play on a turntable."
         case .arc: "A dial along the bottom edge."
         }

@@ -151,7 +151,7 @@ object IPod {
 
     val styles = listOf(
         Triple("wheel", "Click wheel", "Cover Flow and a full click wheel."),
-        Triple("summoned", "Summoned wheel", "All covers; hold anywhere for a wheel."),
+        Triple("summoned", "Summoned wheel", "Touch anywhere for a click wheel under your thumb."),
         Triple("crate", "Record crate", "Flip through sleeves; play on a turntable."),
         Triple("arc", "Thumb arc", "A dial along the bottom edge."),
     )
@@ -389,19 +389,13 @@ fun IPodRoot() {
         IPodScreen.NowPlaying -> "Now playing"
     }
 
-    // The summoned wheel's lists: a tap on a row opens that row.
-    fun tapped(i: Int) {
-        picks[picks.lastIndex] = i
-        select()
-    }
-
     val style = IPod.style
-    val back = style != "wheel" && stack.size > 1
+    val back = style != "wheel" && style != "summoned" && stack.size > 1
     val header: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (back) {
-                    // The click wheel has Menu on its ring; the other styles go back from here.
+                    // The click wheels (fixed and summoned) have Menu on the ring; the other styles go back from here.
                     Row(
                         Modifier.weight(1f).heightIn(min = 32.dp).clickable {
                             IPod.pressed(view)
@@ -426,7 +420,7 @@ fun IPodRoot() {
             when (val s = screen) {
                 IPodScreen.Menu -> {
                     val rows = menuItems.map { Triple(it.title, null, null) }
-                    if (style == "summoned") IPodTapList(rows, pick, onTap = { tapped(it) }, onTurn = { turn(it) }) else IPodList(rows, pick)
+                    IPodList(rows, pick)
                 }
                 is IPodScreen.Covers -> {
                     val items = covers(s.shelf)
@@ -439,7 +433,7 @@ fun IPodRoot() {
                     else {
                         val rows = s.tracks.map { Triple(it.title, it.artist, it.durationText.ifEmpty { null }) }
                         val at = pick.coerceAtMost(s.tracks.size - 1)
-                        if (style == "summoned") IPodTapList(rows, at, onTap = { tapped(it) }, onTurn = { turn(it) }) else IPodList(rows, at)
+                        IPodList(rows, at)
                     }
                 IPodScreen.NowPlaying -> IPodNowPlaying(seeking, volume)
             }
@@ -472,15 +466,19 @@ fun IPodRoot() {
 
     Box(Modifier.fillMaxSize().background(DriftColors.bg).statusBarsPadding().navigationBarsPadding()) {
         when (style) {
-            // Swipe to flip, tap to open; hold anywhere for a wheel under your thumb.
+            // Touch anywhere and a full click wheel appears under your thumb.
             "summoned" -> Column(Modifier.fillMaxSize()) {
                 header()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     content(Modifier.fillMaxSize())
-                    // Lists scroll and take taps themselves (IPodTapList); covers and Now playing: swipes.
-                    if (screen !is IPodScreen.Menu && screen !is IPodScreen.Songs) {
-                        IPodGestures(horizontal = screen is IPodScreen.Covers, summon = true, onTurn = { turn(it) }, onTap = { select() })
-                    }
+                    IPodSummonedWheel(
+                        onTurn = { turn(it) },
+                        onMenu = { menu() },
+                        onSelect = { select() },
+                        onPrevious = { Playback.previous() },
+                        onNext = { Playback.next() },
+                        onPlayPause = { Playback.toggle() },
+                    )
                 }
                 IPodMiniBar(openNow)
             }
@@ -660,14 +658,22 @@ private fun ClickWheel(
     onNext: () -> Unit,
     onPlayPause: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A fixed size (the summoned wheel floats); otherwise it fills most of the width. */
+    fixedSize: Dp? = null,
+    /** Called whenever the wheel is touched (the summoned wheel stays while it's in use). */
+    onActive: () -> Unit = {},
 ) {
     val view = LocalView.current
     // The latest callbacks (the gesture below is set up once).
     val turnNow by androidx.compose.runtime.rememberUpdatedState(onTurn)
+    val activeNow by androidx.compose.runtime.rememberUpdatedState(onActive)
     // Degrees per step: about 24 steps a turn, like the iPod.
     val step = 15f
     var finger by remember { mutableStateOf<Float?>(null) }
-    BoxWithConstraints(modifier.widthIn(max = 300.dp).fillMaxWidth(0.78f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        if (fixedSize != null) modifier.size(fixedSize) else modifier.widthIn(max = 300.dp).fillMaxWidth(0.78f).aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+    ) {
         val r = maxWidth / 2
         Box(
             Modifier.fillMaxSize().shadow(20.dp, CircleShape).clip(CircleShape).background(DriftColors.surface).border(1.dp, DriftColors.line, CircleShape)
@@ -675,6 +681,7 @@ private fun ClickWheel(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown()
+                        activeNow()
                         var last: Float? = null
                         var turned = 0f
                         val c = Offset(size.width / 2f, size.height / 2f)
@@ -683,6 +690,7 @@ private fun ClickWheel(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull() ?: break
                             if (!change.pressed) break
+                            activeNow()
                             val p = change.position - c
                             if (p.getDistance() < inner) continue
                             val angle = (atan2(p.y, p.x) * 180f / PI.toFloat())
@@ -1119,99 +1127,101 @@ private fun IPodArcDial(
     }
 }
 
+// MARK: The summoned wheel
 
-// MARK: The summoned wheel's lists
-
-/** A normal list (scroll it, tap a row to open it); touch and hold anywhere for the wheel, which moves the highlight while the list stays put. */
+/**
+ * Touch anywhere and a full click wheel appears right under your thumb: keep circling to scroll, then the
+ * centre selects, Menu goes back, and the sides and bottom skip and play or pause, like the iPod. It stays a
+ * couple of seconds after you let go (so you can press its buttons), and a touch elsewhere moves it there.
+ */
 @Composable
-private fun IPodTapList(rows: List<Triple<String, String?, String?>>, selected: Int, onTap: (Int) -> Unit, onTurn: (Int) -> Unit) {
+private fun IPodSummonedWheel(
+    onTurn: (Int) -> Unit,
+    onMenu: () -> Unit,
+    onSelect: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onPlayPause: () -> Unit,
+) {
     val view = LocalView.current
     val turn by rememberUpdatedState(onTurn)
-    var wheel by remember { mutableStateOf<Offset?>(null) }
+    var at by remember { mutableStateOf<Offset?>(null) }
     var finger by remember { mutableStateOf<Float?>(null) }
-    val state = rememberLazyListState()
+    var holding by remember { mutableStateOf(false) }
+    // Bumped on every use: the wheel fades a while after the last one.
+    var used by remember { mutableStateOf(0) }
     val density = LocalDensity.current
-    val radius = 105.dp
-    LaunchedEffect(selected) {
-        // The wheel moved the highlight: keep it in view.
-        if (wheel != null) state.animateScrollToItem((selected - 3).coerceAtLeast(0))
+    val wheel = 240.dp
+    LaunchedEffect(used, holding) {
+        if (at == null || holding) return@LaunchedEffect
+        delay(2200)
+        at = null
     }
-    Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            val slop = 10.dp.toPx()
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                val start = down.position
-                // Held still for a moment: the wheel. Moved or let go first: a normal scroll or tap.
-                var still = true
-                val result = withTimeoutOrNull(280L) {
-                    while (true) {
-                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        val ch = ev.changes.firstOrNull() ?: break
-                        if (!ch.pressed || (ch.position - start).getDistance() > slop) {
-                            still = false
-                            break
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .semantics { contentDescription = "Touch anywhere for the click wheel" }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        // A new touch: the wheel comes up (or moves) right there, kept fully on screen.
+                        val r = wheel.toPx() / 2 + 6.dp.toPx()
+                        val c = Offset(
+                            down.position.x.coerceIn(r, maxOf(r, size.width - r)),
+                            down.position.y.coerceIn(r, maxOf(r, size.height - r)),
+                        )
+                        if (at == null) IPod.pressed(view)
+                        at = c
+                        holding = true
+                        val turns = IPodTurns(15f)
+                        val inner = 26.dp.toPx()
+                        down.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull() ?: break
+                            if (!change.pressed) break
+                            val p = change.position
+                            if ((p - c).getDistance() > inner) {
+                                val a = angleOf(p, c)
+                                finger = a
+                                val n = turns.feed(a)
+                                if (n != 0) turn(n)
+                            }
+                            change.consume()
                         }
+                        holding = false
+                        finger = null
+                        used++
                     }
-                }
-                if (result != null || !still) return@awaitEachGesture
-                wheel = start
-                IPod.pressed(view)
-                val turns = IPodTurns(22f)
-                while (true) {
-                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    val ch = ev.changes.firstOrNull() ?: break
-                    ch.consume()
-                    if (!ch.pressed) break
-                    if ((ch.position - start).getDistance() > 20.dp.toPx()) {
-                        val a = angleOf(ch.position, start)
-                        finger = a
-                        val n = turns.feed(a)
-                        if (n != 0) turn(n)
-                    }
-                }
-                wheel = null
-                finger = null
-            }
-        },
-    ) {
-        LazyColumn(state = state, userScrollEnabled = wheel == null, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-            itemsIndexed(rows) { i, row ->
-                val on = i == selected
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 1.dp).clip(RoundedCornerShape(10.dp))
-                        .background(if (on) DriftColors.accent else Color.Transparent)
-                        .clickable {
-                            IPod.pressed(view)
-                            onTap(i)
-                        }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val color = if (on) DriftColors.onAccent else DriftColors.text
-                    Column(Modifier.weight(1f)) {
-                        Text(row.first, color = color, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        row.second?.let { Text(it, color = color.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                    when {
-                        row.third != null -> Text(row.third!!, color = color.copy(alpha = 0.7f), fontSize = 13.sp)
-                        row.second == null -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = color.copy(alpha = 0.6f))
-                    }
-                }
-            }
+                },
+        )
+        if (at == null) {
+            Text(
+                "Touch anywhere for the wheel", color = DriftColors.muted, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+            )
         }
-        wheel?.let { w ->
-            val r = with(density) { radius.toPx() }
+        at?.let { c ->
+            val r = with(density) { (wheel / 2).toPx() }
             Box(
-                Modifier.offset { IntOffset((w.x - r).roundToInt(), (w.y - r).roundToInt()) }.size(radius * 2)
-                    .shadow(20.dp, CircleShape).clip(CircleShape).background(DriftColors.surface.copy(alpha = 0.92f))
-                    .border(2.dp, DriftColors.accent, CircleShape),
+                Modifier.offset { IntOffset((c.x - r).roundToInt(), (c.y - r).roundToInt()) }.size(wheel),
                 contentAlignment = Alignment.Center,
             ) {
+                ClickWheel(
+                    onTurn = { turn(it); used++ },
+                    onMenu = { used++; onMenu() },
+                    onSelect = { used++; onSelect() },
+                    onPrevious = { used++; onPrevious() },
+                    onNext = { used++; onNext() },
+                    onPlayPause = { used++; onPlayPause() },
+                    fixedSize = wheel,
+                    onActive = { used++ },
+                )
+                // Where the thumb is while it's still on the touch that brought the wheel up.
                 finger?.let { a ->
                     val rad = a * PI.toFloat() / 180f
-                    val dist = radius - 18.dp
-                    Box(Modifier.offset(dist * kotlin.math.cos(rad), dist * kotlin.math.sin(rad)).size(14.dp).clip(CircleShape).background(DriftColors.accent))
+                    val dist = wheel / 2 - 22.dp
+                    Box(Modifier.offset(dist * kotlin.math.cos(rad), dist * kotlin.math.sin(rad)).size(12.dp).clip(CircleShape).background(DriftColors.accent))
                 }
             }
         }
