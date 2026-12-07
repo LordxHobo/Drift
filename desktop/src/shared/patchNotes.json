@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 80,
+      "date": "2026-12-07",
+      "title": "Downloading age-restricted songs",
+      "notes": [
+        {
+          "text": "Age-restricted songs can now be downloaded with your YouTube sign-in (the one from the YouTube side of Drift). If that doesn't work, Drift looks for another upload of the same song with the same length and downloads that instead.",
+          "platforms": ["ios"]
+        },
+        {
+          "text": "When a song still can't be downloaded, the reason lists what each way of downloading it said.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 79,
       "date": "2026-12-07",
       "title": "Saving streams, second try",

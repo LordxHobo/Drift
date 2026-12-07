@@ -161,40 +161,129 @@ final class DownloadManager {
                     let stream = try await StreamResolver.shared.resolve(id, dataSaver: false, forDownload: true)
                     // A stream-only video (no audio file to save) can play but not be downloaded.
                     guard stream.source != "ios-hls" else { throw StreamError.noAudio }
-                    let total = try await Self.size(of: stream.url)
-                    SongSources.remember(t.id, id)
-                    SongLengths.remember(t.id, stream.duration ?? ResolvedStream.lengthFromURL(stream.url))
-                    let parts = max(1, Int((Double(total) / Double(Self.partSize)).rounded(.up)))
-                    var p = Pending(track: t, url: stream.url, total: total, parts: parts)
-                    if let old = pending[t.id] { p.attempts = old.attempts }
-                    pending[t.id] = p
-                    received[t.id] = [:]
-                    savePending()
-                    for i in 0..<parts { enqueue(t.id, part: i, p) }
+                    try await begin(t, stream, from: id)
                     return
                 } catch {
                     problem = error
                 }
             }
         }
-        // No file to download: save the sound of the stream instead.
-        if problem is StreamError {
-            await saveStream(t, ids: ids, first: problem)
+        // A connection problem: no point trying the other ways now.
+        if let e = problem as? URLError, Self.offline.contains(e.code) {
+            fail(t.id, reason: Self.reason(for: problem))
             return
         }
-        fail(t.id, reason: Self.reason(for: problem))
+        var notes = ["Normal download: \(problem.localizedDescription)"]
+
+        // 1. With your YouTube sign-in (age-restricted songs).
+        if let auth = YTViewer.shared.downloadAuth {
+            var why = ""
+            for id in ids {
+                guard progress[t.id] != nil else { return }
+                do {
+                    let stream = try await StreamResolver.shared.resolveSignedIn(id, cookie: auth.cookie, sapisid: auth.sapisid)
+                    try await begin(t, stream, from: id)
+                    return
+                } catch {
+                    why = error.localizedDescription
+                }
+            }
+            notes.append("With your YouTube sign-in: \(why)")
+        } else {
+            notes.append("With your YouTube sign-in: not signed in to YouTube in Drift.")
+        }
+
+        // 2. Another upload of the same song (same title, artist and length).
+        guard progress[t.id] != nil else { return }
+        if let why = await beginOtherUpload(t, avoid: ids) {
+            notes.append("Other uploads: \(why)")
+        } else {
+            return
+        }
+
+        // 3. The sound of the stream, saved piece by piece.
+        guard progress[t.id] != nil else { return }
+        if let why = await saveStream(t, ids: ids) {
+            notes.append("Saving the stream: \(why)")
+        } else {
+            return
+        }
+        fail(t.id, reason: notes.joined(separator: "\n"))
+    }
+
+    private static let offline: Set<URLError.Code> = [.notConnectedToInternet, .networkConnectionLost, .timedOut,
+                                                      .cannotConnectToHost, .dataNotAllowed]
+
+    /// Starts downloading a song's file (found on `id`, which may be another upload of it) in parts.
+    private func begin(_ t: Track, _ stream: ResolvedStream, from id: String) async throws {
+        let total = try await Self.size(of: stream.url)
+        SongSources.remember(t.id, id)
+        SongLengths.remember(t.id, stream.duration ?? ResolvedStream.lengthFromURL(stream.url))
+        let parts = max(1, Int((Double(total) / Double(Self.partSize)).rounded(.up)))
+        var p = Pending(track: t, url: stream.url, total: total, parts: parts)
+        if let old = pending[t.id] { p.attempts = old.attempts }
+        pending[t.id] = p
+        received[t.id] = [:]
+        savePending()
+        for i in 0..<parts { enqueue(t.id, part: i, p) }
+    }
+
+    /// Looks on YouTube Music for another upload of the song (often the plain audio of an age-restricted
+    /// music video) and downloads that file under this song. nil when started, else why not.
+    private func beginOtherUpload(_ t: Track, avoid: [String]) async -> String? {
+        guard !t.isEpisode else { return "not for episodes." }
+        let found: [Track]
+        do {
+            found = try await YTMusic.versions("\(t.artist) \(t.title)")
+        } catch {
+            return "search failed (\(error.localizedDescription))."
+        }
+        let matches = found.filter { !avoid.contains($0.id) && Self.sameSong($0, t) }
+        guard !matches.isEmpty else { return "none with the same title, artist and length." }
+        var why = "none could be downloaded."
+        for c in matches.prefix(3) {
+            guard progress[t.id] != nil else { return nil }
+            do {
+                let stream = try await StreamResolver.shared.resolve(c.id, dataSaver: false, forDownload: true)
+                guard stream.source != "ios-hls" else { throw StreamError.noAudio }
+                try await begin(t, stream, from: c.id)
+                return nil
+            } catch {
+                why = "\(matches.count) found, none could be downloaded (\(error.localizedDescription))."
+            }
+        }
+        return why
+    }
+
+    /// The same song: matching title and artist (ignoring "(Official Video)" and the like), and length
+    /// within a few seconds when both are known.
+    private static func sameSong(_ a: Track, _ b: Track) -> Bool {
+        func clean(_ s: String) -> String {
+            s.lowercased()
+                .replacingOccurrences(of: "\\([^)]*\\)|\\[[^\\]]*\\]", with: "", options: .regularExpression)
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        let ta = clean(a.title), tb = clean(b.title)
+        guard !ta.isEmpty, !tb.isEmpty, ta == tb || ta.contains(tb) || tb.contains(ta) else { return false }
+        let mainArtist = clean(String(b.artist.split(separator: ",").first ?? Substring(b.artist)))
+        let other = clean(a.artist)
+        guard !mainArtist.isEmpty, other.contains(mainArtist) || mainArtist.contains(other) || clean(a.title).contains(mainArtist)
+        else { return false }
+        if let x = a.duration, let y = b.duration { return abs(x - y) <= 6 }
+        return true
     }
 
     /// Songs YouTube only streams: the iPhone app's stream, fetched piece by piece and saved as an M4A.
-    private func saveStream(_ t: Track, ids: [String], first: Error) async {
+    /// nil when saved (or cancelled), else why not.
+    private func saveStream(_ t: Track, ids: [String]) async -> String? {
         var why = "no stream"
         for id in ids {
-            guard progress[t.id] != nil else { return }
+            guard progress[t.id] != nil else { return nil }
             let master: URL
             do {
                 master = try await StreamResolver.shared.streamOnly(id)
             } catch {
-                why = "no stream: " + error.localizedDescription
+                why = error.localizedDescription
                 continue
             }
             let dest = Library.shared.downloadDestination(for: t, source: URL(filePath: "stream.m4a"))
@@ -208,16 +297,16 @@ final class DownloadManager {
                 finish(t.id)
                 batchDone += 1
                 updateContinued()
-                return
+                return nil
             } catch HLSAudio.Failure.cancelled {
                 try? FileManager.default.removeItem(at: dest)
-                return
+                return nil
             } catch {
                 why = error.localizedDescription
                 try? FileManager.default.removeItem(at: dest)
             }
         }
-        fail(t.id, reason: "No file to download (\(first.localizedDescription)), and saving the stream didn't work: \(why)")
+        return why
     }
 
     /// Why a song couldn't be downloaded, in words.

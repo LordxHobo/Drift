@@ -210,6 +210,21 @@ actor StreamResolver {
         return heights
     }
 
+    /// A song's file looked up with your YouTube sign-in (for age-restricted songs). Not cached: the
+    /// link is used for one download straight away.
+    func resolveSignedIn(_ videoID: String, cookie: String, sapisid: String) async throws -> ResolvedStream {
+        SignedInYouTube.begin(cookie: cookie, sapisid: sapisid)
+        defer { SignedInYouTube.end() }
+        let streams = try await YouTube(videoID: videoID, methods: [.local]).streams
+        let audio = streams.filterAudioOnly().filter { $0.fileExtension == .m4a && $0.isNativelyPlayable }
+        guard let stream = audio.highestAudioBitrateStream() ?? audio.max(by: { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }) else {
+            throw StreamError.noAudio
+        }
+        let kbps = (stream.averageBitrate ?? stream.bitrate ?? 0) / 1000
+        return ResolvedStream(url: stream.url, label: kbps > 0 ? "AAC · \(kbps) kbps" : "AAC",
+                              duration: ResolvedStream.lengthFromURL(stream.url), source: "signed-in")
+    }
+
     /// The iPhone app's stream for a song (for saving songs YouTube only streams).
     func streamOnly(_ videoID: String) async throws -> URL {
         if visitorData == nil {

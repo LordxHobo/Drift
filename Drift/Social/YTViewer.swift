@@ -155,6 +155,12 @@ final class YTViewer {
         return nil
     }
 
+    /// The sign-in for downloading age-restricted songs (nil when signed out).
+    var downloadAuth: (cookie: String, sapisid: String)? {
+        guard let sapisid, !cookie.isEmpty else { return nil }
+        return (cookie, sapisid)
+    }
+
     /// YouTube's signed-in header: a hash of the time, the SAPISID cookie and the site.
     private var auth: String {
         let ts = Int(Date().timeIntervalSince1970)
