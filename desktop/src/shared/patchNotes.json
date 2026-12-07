@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 79,
+      "date": "2026-12-07",
+      "title": "Saving streams, second try",
+      "notes": [
+        {
+          "text": "Saving a stream-only song now asks for its pieces the way YouTube's own app does, and when it still fails, the message says exactly which step went wrong.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 78,
       "date": "2026-12-07",
       "title": "Downloading stream-only songs",

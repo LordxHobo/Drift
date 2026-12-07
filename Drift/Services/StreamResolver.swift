@@ -20,7 +20,17 @@ struct TimeoutError: Error {}
 
 enum StreamError: LocalizedError {
     case noAudio
-    var errorDescription: String? { "No playable audio stream for this song." }
+    /// YouTube turned the request down (its status and reason, e.g. "LOGIN_REQUIRED: Sign in to confirm your age").
+    case unplayable(String)
+    /// The iPhone app's answer had no stream.
+    case noStream
+    var errorDescription: String? {
+        switch self {
+        case .noAudio: "No playable audio stream for this song."
+        case .unplayable(let why): "YouTube said \(why)"
+        case .noStream: "YouTube gave no stream for this song."
+        }
+    }
 }
 
 /// Turns a video ID into a direct audio URL, extracted on the phone with YouTubeKit.
@@ -200,21 +210,25 @@ actor StreamResolver {
         return heights
     }
 
-    /// The iPhone app's stream for a song (for saving songs YouTube only streams). nil if there's none.
-    func streamOnly(_ videoID: String) async -> URL? {
+    /// The iPhone app's stream for a song (for saving songs YouTube only streams).
+    func streamOnly(_ videoID: String) async throws -> URL {
         if visitorData == nil {
             warmUp()
             await warmUpTask?.value
         }
+        var problem: Error = StreamError.noStream
         for _ in 0..<2 {
-            if let r = try? await withTimeout(6, { [visitorData] in
-                try await Self.quickResolve(videoID, dataSaver: false, visitorData: visitorData, client: .iOS)
-            }), r.stream.source == "ios-hls" {
+            do {
+                let r = try await withTimeout(6, { [visitorData] in
+                    try await Self.quickResolve(videoID, dataSaver: false, visitorData: visitorData, client: .iOS)
+                })
                 if let v = r.visitorData { visitorData = v }
-                return r.stream.url
+                if r.stream.source == "ios-hls" { return r.stream.url }
+            } catch {
+                problem = error
             }
         }
-        return nil
+        throw problem
     }
 
     /// The video's stream stopped working: fetch a new one next time.
@@ -283,6 +297,9 @@ actor StreamResolver {
         case visionOS, iOS
     }
 
+    /// How YouTube's iPhone app introduces itself (its streams' pieces are fetched the same way).
+    static let iOSAppAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+
     private static func quickResolve(_ videoID: String, dataSaver: Bool, visitorData: String?,
                                      client kind: QuickClient = .visionOS) async throws -> QuickResult {
         let ua: String, clientNumber: String, version: String
@@ -297,7 +314,7 @@ actor StreamResolver {
                       "osName": "visionOS", "osVersion": "26.5.23O471"]
         case .iOS:
             version = "20.10.4"
-            ua = "com.google.ios.youtube/\(version) (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            ua = iOSAppAgent
             clientNumber = "5"
             client = ["clientName": "IOS", "clientVersion": version,
                       "deviceMake": "Apple", "deviceModel": "iPhone16,2",
@@ -327,8 +344,12 @@ actor StreamResolver {
         }
         let status = (json["playabilityStatus"] as? [String: Any])?["status"] as? String
         let streaming = json["streamingData"] as? [String: Any]
-        guard status == "OK",
-              let details = json["videoDetails"] as? [String: Any],
+        guard status == "OK" else {
+            let playability = json["playabilityStatus"] as? [String: Any]
+            let why = (playability?["reason"] as? String) ?? ""
+            throw StreamError.unplayable([status ?? "no status", why].filter { !$0.isEmpty }.joined(separator: ": "))
+        }
+        guard let details = json["videoDetails"] as? [String: Any],
               (details["videoId"] as? String) == videoID
         else { throw StreamError.noAudio }
         let formats = (streaming?["adaptiveFormats"] as? [[String: Any]]) ?? []
@@ -348,7 +369,7 @@ actor StreamResolver {
         // iPhone app: only its stream is used (its file links stop working partway through a song).
         if kind == .iOS {
             guard let hls = (streaming?["hlsManifestUrl"] as? String).flatMap(URL.init(string:)) else {
-                throw StreamError.noAudio
+                throw StreamError.noStream
             }
             return QuickResult(stream: ResolvedStream(url: hls, label: "Stream", duration: seconds, source: "ios-hls"),
                                visitorData: visitor)

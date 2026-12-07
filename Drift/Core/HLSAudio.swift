@@ -5,31 +5,44 @@ import Foundation
 /// streams (no single audio file to download). The stream's audio comes in short pieces, which are
 /// fetched one after another, joined, and wrapped as an M4A without re-encoding.
 enum HLSAudio {
-    enum Failure: Error { case noAudio, empty, cancelled }
+    enum Failure: LocalizedError {
+        case step(String)
+        case cancelled
+        var errorDescription: String? {
+            switch self {
+            case .step(let what): what
+            case .cancelled: "cancelled"
+            }
+        }
+    }
 
     /// `master`: the stream's address. `keepGoing` is asked between pieces (false stops it).
     static func save(_ master: URL, to dest: URL,
                      progress: @escaping @MainActor (Double) -> Void,
                      keepGoing: @escaping @MainActor () -> Bool) async throws {
-        let list = try await text(master)
+        let list = try await text(master, "the stream's list")
         // The audio-only versions (best first); otherwise the smallest version with picture (its sound is used).
         let media = mediaPlaylist(in: list, base: master) ?? master
-        let playlist = media == master ? list : try await text(media)
+        let playlist = media == master ? list : try await text(media, "the sound's list")
         let (initURL, segments) = parse(playlist, base: media)
-        guard !segments.isEmpty else { throw Failure.noAudio }
+        guard !segments.isEmpty else {
+            throw Failure.step("the stream listed no pieces (\(playlist.count) characters, starts \"\(playlist.prefix(40))\")")
+        }
 
         var joined = Data()
-        if let initURL { joined.append(try await data(initURL)) }
+        if let initURL { joined.append(try await data(initURL, "the first piece")) }
         let isTS = initURL == nil
         var ts = TSAudio()
         for (n, url) in segments.enumerated() {
             guard await keepGoing() else { throw Failure.cancelled }
-            let piece = try await data(url)
+            let piece = try await data(url, "piece \(n + 1) of \(segments.count)")
             if isTS { joined.append(ts.audio(from: piece)) } else { joined.append(piece) }
             let done = Double(n + 1) / Double(segments.count)
             await progress(done * 0.95)
         }
-        guard joined.count > 10_000 else { throw Failure.empty }
+        guard joined.count > 10_000 else {
+            throw Failure.step("no sound found in the pieces (\(joined.count) bytes kept, \(isTS ? "MPEG-TS" : "MP4") pieces)")
+        }
 
         // fMP4 pieces already make an M4A; MPEG-TS pieces give raw AAC (ADTS), which gets wrapped.
         let raw = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + (isTS ? ".aac" : ".m4a"))
@@ -43,15 +56,17 @@ enum HLSAudio {
     /// Rewrites any audio file as an M4A: without re-encoding if possible, else as AAC.
     private static func wrap(_ source: URL, to dest: URL) async throws {
         let asset = AVURLAsset(url: source)
+        var why = "no way to convert it"
         for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A] {
             guard let export = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
             export.outputURL = dest
             export.outputFileType = .m4a
             await export.export()
             if export.status == .completed { return }
+            why = export.error?.localizedDescription ?? "status \(export.status.rawValue)"
             try? FileManager.default.removeItem(at: dest)
         }
-        throw Failure.empty
+        throw Failure.step("couldn't turn the sound into a song file (\(why))")
     }
 
     // MARK: Playlists
@@ -106,25 +121,31 @@ enum HLSAudio {
 
     // MARK: Network
 
-    private static func text(_ url: URL) async throws -> String {
-        String(decoding: try await data(url), as: UTF8.self)
+    private static func text(_ url: URL, _ what: String) async throws -> String {
+        String(decoding: try await data(url, what), as: UTF8.self)
     }
 
     /// One piece, with two more tries (a piece now and then times out).
-    private static func data(_ url: URL) async throws -> Data {
-        var last: Error = URLError(.badServerResponse)
+    private static func data(_ url: URL, _ what: String) async throws -> Data {
+        var last: Error = Failure.step("couldn't load \(what)")
         for attempt in 0..<3 {
             do {
                 var req = URLRequest(url: url)
                 req.timeoutInterval = 20
                 req.allowsCellularAccess = AppSettings.shared.downloadOverCellular
+                // As YouTube's iPhone app asks for them (the stream was handed out to that app).
+                req.setValue(StreamResolver.iOSAppAgent, forHTTPHeaderField: "User-Agent")
                 let (d, response) = try await URLSession.shared.data(for: req)
-                guard let code = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
-                    throw URLError(.badServerResponse)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200..<300).contains(code) else {
+                    throw Failure.step("YouTube answered \(code) for \(what)")
                 }
                 return d
+            } catch let failure as Failure {
+                last = failure
+                try? await Task.sleep(for: .milliseconds(500 * (attempt + 1)))
             } catch {
-                last = error
+                last = Failure.step("couldn't load \(what): \(error.localizedDescription)")
                 try? await Task.sleep(for: .milliseconds(500 * (attempt + 1)))
             }
         }

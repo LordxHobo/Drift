@@ -179,17 +179,24 @@ final class DownloadManager {
         }
         // No file to download: save the sound of the stream instead.
         if problem is StreamError {
-            await saveStream(t, ids: ids)
+            await saveStream(t, ids: ids, first: problem)
             return
         }
         fail(t.id, reason: Self.reason(for: problem))
     }
 
     /// Songs YouTube only streams: the iPhone app's stream, fetched piece by piece and saved as an M4A.
-    private func saveStream(_ t: Track, ids: [String]) async {
+    private func saveStream(_ t: Track, ids: [String], first: Error) async {
+        var why = "no stream"
         for id in ids {
             guard progress[t.id] != nil else { return }
-            guard let master = await StreamResolver.shared.streamOnly(id) else { continue }
+            let master: URL
+            do {
+                master = try await StreamResolver.shared.streamOnly(id)
+            } catch {
+                why = "no stream: " + error.localizedDescription
+                continue
+            }
             let dest = Library.shared.downloadDestination(for: t, source: URL(filePath: "stream.m4a"))
             do {
                 try await HLSAudio.save(master, to: dest,
@@ -206,10 +213,11 @@ final class DownloadManager {
                 try? FileManager.default.removeItem(at: dest)
                 return
             } catch {
+                why = error.localizedDescription
                 try? FileManager.default.removeItem(at: dest)
             }
         }
-        fail(t.id, reason: "YouTube only streams this one, and saving the stream didn't work either.")
+        fail(t.id, reason: "No file to download (\(first.localizedDescription)), and saving the stream didn't work: \(why)")
     }
 
     /// Why a song couldn't be downloaded, in words.
