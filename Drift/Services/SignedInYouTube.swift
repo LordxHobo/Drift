@@ -14,7 +14,7 @@ final class SignedInYouTube: URLProtocol {
     private static let session = URLSession(configuration: .ephemeral)
     private static let marker = "drift.signedIn"
 
-    private var task: URLSessionDataTask?
+    private var forwarded: URLSessionDataTask?
 
     /// Signed-in requests on (counted, so overlapping downloads don't turn it off for each other).
     static func begin(cookie: String, sapisid: String) {
@@ -71,7 +71,7 @@ final class SignedInYouTube: URLProtocol {
         copy.setValue("SAPISIDHASH \(ts)_" + digest.map { String(format: "%02x", $0) }.joined(), forHTTPHeaderField: "Authorization")
         copy.setValue(Self.origin, forHTTPHeaderField: "X-Origin")
         copy.setValue("0", forHTTPHeaderField: "X-Goog-AuthUser")
-        task = Self.session.dataTask(with: copy as URLRequest) { [weak self] data, response, error in
+        forwarded = Self.session.dataTask(with: copy as URLRequest) { [weak self] data, response, error in
             guard let self else { return }
             if let error {
                 self.client?.urlProtocol(self, didFailWithError: error)
@@ -81,11 +81,11 @@ final class SignedInYouTube: URLProtocol {
             if let data { self.client?.urlProtocol(self, didLoad: data) }
             self.client?.urlProtocolDidFinishLoading(self)
         }
-        task?.resume()
+        forwarded?.resume()
     }
 
     override func stopLoading() {
-        task?.cancel()
+        forwarded?.cancel()
     }
 
     private static func read(_ stream: InputStream) -> Data {
