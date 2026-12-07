@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 78,
+      "date": "2026-12-07",
+      "title": "Downloading stream-only songs",
+      "notes": [
+        {
+          "text": "Songs YouTube only streams can now be downloaded too: Drift saves the stream's sound piece by piece into a normal song file, at the same quality as streaming it. Tap \"couldn't be downloaded\" on a playlist and Try again to get the ones that failed before.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 77,
       "date": "2026-12-07",
       "title": "Downloads that didn't finish",

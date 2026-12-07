@@ -177,7 +177,39 @@ final class DownloadManager {
                 }
             }
         }
+        // No file to download: save the sound of the stream instead.
+        if problem is StreamError {
+            await saveStream(t, ids: ids)
+            return
+        }
         fail(t.id, reason: Self.reason(for: problem))
+    }
+
+    /// Songs YouTube only streams: the iPhone app's stream, fetched piece by piece and saved as an M4A.
+    private func saveStream(_ t: Track, ids: [String]) async {
+        for id in ids {
+            guard progress[t.id] != nil else { return }
+            guard let master = await StreamResolver.shared.streamOnly(id) else { continue }
+            let dest = Library.shared.downloadDestination(for: t, source: URL(filePath: "stream.m4a"))
+            do {
+                try await HLSAudio.save(master, to: dest,
+                                        progress: { [weak self] p in if self?.progress[t.id] != nil { self?.progress[t.id] = p } },
+                                        keepGoing: { [weak self] in self?.progress[t.id] != nil })
+                SongSources.remember(t.id, id)
+                Library.shared.markDownloaded(t)
+                failures[t.id] = nil
+                finish(t.id)
+                batchDone += 1
+                updateContinued()
+                return
+            } catch HLSAudio.Failure.cancelled {
+                try? FileManager.default.removeItem(at: dest)
+                return
+            } catch {
+                try? FileManager.default.removeItem(at: dest)
+            }
+        }
+        fail(t.id, reason: "YouTube only streams this one, and saving the stream didn't work either.")
     }
 
     /// Why a song couldn't be downloaded, in words.

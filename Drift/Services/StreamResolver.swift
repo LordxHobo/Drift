@@ -200,6 +200,23 @@ actor StreamResolver {
         return heights
     }
 
+    /// The iPhone app's stream for a song (for saving songs YouTube only streams). nil if there's none.
+    func streamOnly(_ videoID: String) async -> URL? {
+        if visitorData == nil {
+            warmUp()
+            await warmUpTask?.value
+        }
+        for _ in 0..<2 {
+            if let r = try? await withTimeout(6, { [visitorData] in
+                try await Self.quickResolve(videoID, dataSaver: false, visitorData: visitorData, client: .iOS)
+            }), r.stream.source == "ios-hls" {
+                if let v = r.visitorData { visitorData = v }
+                return r.stream.url
+            }
+        }
+        return nil
+    }
+
     /// The video's stream stopped working: fetch a new one next time.
     func invalidateWatch(_ videoID: String) {
         watchCache[videoID] = nil
