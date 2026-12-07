@@ -14,11 +14,18 @@ on:
       # …except the patch notes, which the phone shows too.
       - '!desktop/src/shared/patchNotes.json'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac to build on (pick another if one kind sits in the queue)"
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15, macos-latest]
 
 jobs:
   ios:
-    # macOS 26 machines (Xcode 26 built in): macos-15 ones can sit in the queue for a long time now.
-    runs-on: macos-26
+    # macOS 26 machines (Xcode 26 built in) for pushes. When one kind of machine isn't being handed out,
+    # start the build from the Actions tab ("Run workflow") and pick another.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     # Publishing the build for SideStore needs to write releases.
     permissions:
