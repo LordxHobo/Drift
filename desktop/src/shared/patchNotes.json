@@ -2,6 +2,25 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 77,
+      "date": "2026-12-07",
+      "title": "Downloads that didn't finish",
+      "notes": [
+        {
+          "text": "Songs that couldn't be downloaded no longer disappear quietly. The playlist says how many, and tapping that shows each song, why it failed and a Try again button.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "When the album or explicit version of a song can't be saved, Drift now downloads the song's own version instead, and every song gets a second, fresh try before it counts as failed.",
+          "platforms": ["ios"]
+        },
+        {
+          "text": "Songs that failed to download are tried again when you ask, not only after restarting Drift.",
+          "platforms": ["android"]
+        }
+      ]
+    },
+    {
       "id": 76,
       "date": "2026-12-04",
       "title": "A real summoned wheel",

@@ -66,8 +66,29 @@ object Downloads {
     private lateinit var prefs: SharedPreferences
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var worker: Job? = null
-    /** Songs that failed this session (tried again next launch). */
-    private val failed = mutableSetOf<String>()
+    /** Songs that couldn't be downloaded this session, and why (tried again with Try again, or next launch). */
+    var failed by mutableStateOf(mapOf<String, String>())
+        private set
+
+    /** Tries these songs again (after they failed). */
+    fun retry(ids: Collection<String>) {
+        failed = failed - ids.toSet()
+        update()
+    }
+
+    /** Why a download failed, in words. */
+    private fun reason(e: Throwable?): String {
+        val text = e?.message.orEmpty()
+        return when {
+            e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException ->
+                "Couldn't reach YouTube. Check your connection."
+            text.contains("No audio", ignoreCase = true) -> "YouTube has no audio file to save for this one."
+            text.contains("Incomplete", ignoreCase = true) -> "The download kept getting cut off."
+            text.contains("age", ignoreCase = true) || text.contains("sign in", ignoreCase = true) -> "YouTube wants a sign-in for this one (age restricted)."
+            text.isNotBlank() -> "Download error: $text"
+            else -> "Something went wrong."
+        }
+    }
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -114,6 +135,7 @@ object Downloads {
     }
 
     fun download(t: Track) {
+        failed = failed - t.id
         manual = manual + t.id
         save()
         update()
@@ -197,17 +219,18 @@ object Downloads {
             waiting = null
             current = next
             progress = 0f
-            val size = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching { fetch(next) }.recoverCatching {
                     // Often an expired link: one more try with a fresh one.
                     YouTube.forget(next.id)
                     fetch(next)
-                }.getOrNull()
+                }
             }
+            val size = result.getOrNull()
             current = null
             // Still wanted? (It may have been removed while downloading.)
             if (size == null) {
-                failed.add(next.id)
+                failed = failed + (next.id to reason(result.exceptionOrNull()))
             } else if (wanted().any { it.id == next.id }) {
                 songs = songs + (next.id to Entry(next, size, next.id in manual))
                 save()

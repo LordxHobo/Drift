@@ -18,6 +18,7 @@ import com.lordxhobo.drift.playback.Downloads
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -326,10 +327,22 @@ fun PlaylistScreen(id: String?) {
                 // While its songs download: how many are on the phone.
                 if (Downloads.isKept(p?.id ?: Downloads.LIKED)) {
                     val have = tracks.count { Downloads.isDownloaded(it.id) }
-                    Text(
-                        if (have >= tracks.size) "Downloaded" else "Downloading · $have of ${tracks.size}" + (Downloads.waiting?.let { " · $it" } ?: ""),
-                        color = DriftColors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp),
-                    )
+                    val failed = tracks.filter { it.id in Downloads.failed && !Downloads.isDownloaded(it.id) }.distinctBy { it.id }
+                    // Everything left has failed: say so (tap for which and why, and to try again).
+                    if (failed.isNotEmpty() && have + failed.size >= tracks.distinctBy { it.id }.size) {
+                        var open by remember { mutableStateOf(false) }
+                        Text(
+                            "${failed.size} ${if (failed.size == 1) "song" else "songs"} couldn't be downloaded ›",
+                            color = DriftColors.error, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp).clickable { open = true },
+                        )
+                        if (open) DownloadFailures(failed) { open = false }
+                    } else {
+                        Text(
+                            if (have >= tracks.size) "Downloaded" else "Downloading · $have of ${tracks.size}" + (Downloads.waiting?.let { " · $it" } ?: ""),
+                            color = DriftColors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -405,5 +418,35 @@ private fun ShareDialog(p: Playlist, onDismiss: () -> Unit, onShare: (List<UserP
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         containerColor = DriftColors.surface,
+    )
+}
+
+/** Which songs couldn't be downloaded and why, with Try again. */
+@Composable
+private fun DownloadFailures(tracks: List<com.lordxhobo.drift.data.Track>, close: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        containerColor = DriftColors.surface,
+        title = { Text("Not downloaded", color = DriftColors.text) },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(tracks.size) { i ->
+                    val t = tracks[i]
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(t.title, color = DriftColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(t.artist, color = DriftColors.muted, fontSize = 13.sp, maxLines = 1)
+                        Text(Downloads.failed[t.id] ?: "Downloaded now.", color = DriftColors.error, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { Downloads.retry(tracks.map { it.id }); close() }) {
+                Text("Try again", color = DriftColors.accent)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = close) { Text("Close", color = DriftColors.muted) }
+        },
     )
 }

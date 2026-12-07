@@ -230,6 +230,11 @@ struct TrackRow: View {
                                     .progressViewStyle(.circular)
                                     .controlSize(.mini)
                                     .tint(accent)
+                            } else if downloads.failures[track.id] != nil {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.red)
+                                    .accessibilityLabel("Couldn't be downloaded")
                             }
                             if track.explicit == true {
                                 ExplicitMark()
@@ -452,13 +457,16 @@ struct AddToPlaylistSheet: View {
 }
 
 
-/// "Downloading 12 songs · About 3 min left" under a playlist or album while its songs download.
+/// "Downloading 12 songs · About 3 min left" under a playlist or album while its songs download, and
+/// "5 songs couldn't be downloaded" (tap for which and why, and to try again) once it's done.
 struct DownloadStatusLine: View {
     let tracks: [Track]
+    @State private var showFailures = false
     private var downloads: DownloadManager { .shared }
 
     var body: some View {
         let remaining = tracks.filter { downloads.isActive($0.id) }.count
+        let failed = tracks.filter { downloads.failures[$0.id] != nil && !Library.shared.isDownloaded($0.id) }
         if remaining > 0 {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down.circle")
@@ -473,7 +481,70 @@ struct DownloadStatusLine: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .accessibilityElement(children: .combine)
+        } else if !failed.isEmpty {
+            Button { showFailures = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                    Text("\(failed.count) \(failed.count == 1 ? "song" : "songs") couldn't be downloaded")
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.red)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showFailures) {
+                DownloadFailuresSheet(tracks: failed)
+            }
         }
+    }
+}
+
+/// Which songs couldn't be downloaded and why, with Try again.
+struct DownloadFailuresSheet: View {
+    let tracks: [Track]
+    @Environment(\.dismiss) private var dismiss
+    private var downloads: DownloadManager { .shared }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(tracks, id: \.id) { t in
+                        HStack(alignment: .top, spacing: 12) {
+                            ArtworkView(url: t.artwork(size: 120), size: 44, seed: t.id)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(t.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text(t.artist).font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
+                                Text(downloads.failures[t.id] ?? "Downloaded now.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(downloads.failures[t.id] == nil ? Theme.muted : .red)
+                            }
+                        }
+                        .listRowBackground(Theme.bg)
+                    }
+                } footer: {
+                    Text("Trying again looks each song up from scratch. A song YouTube only streams can still be played, just not saved.")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .foregroundStyle(Theme.text)
+            .navigationTitle("Not downloaded")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Try again") {
+                        downloads.download(tracks.filter { !Library.shared.isDownloaded($0.id) })
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

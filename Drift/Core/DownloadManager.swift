@@ -16,7 +16,11 @@ final class DownloadManager {
 
     /// Active and queued downloads, 0...1.
     private(set) var progress: [String: Double] = [:]
-    private(set) var failed: Set<String> = []
+    /// Songs that couldn't be downloaded, and why (kept until they download, so they can be tried again).
+    private(set) var failures: [String: String] = [:] {
+        didSet { UserDefaults.standard.set(failures, forKey: Self.failuresKey) }
+    }
+    private static let failuresKey = "downloads.failures"
 
     /// Songs in the current run of downloads (for the time estimate).
     private(set) var batchTotal = 0
@@ -65,6 +69,7 @@ final class DownloadManager {
         self.delegate = delegate
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         try? FileManager.default.createDirectory(at: partsDirectory, withIntermediateDirectories: true)
+        failures = (UserDefaults.standard.dictionary(forKey: Self.failuresKey) as? [String: String]) ?? [:]
         if let data = try? Data(contentsOf: pendingURL),
            let saved = try? JSONDecoder().decode([String: Pending].self, from: data) {
             pending = saved
@@ -86,7 +91,7 @@ final class DownloadManager {
             batchStart = Date()
         }
         batchTotal += 1
-        failed.remove(t.id)
+        failures[t.id] = nil
         progress[t.id] = 0
         queue.append(t)
         pump()
@@ -140,29 +145,56 @@ final class DownloadManager {
                 savePending()
                 for i in 0..<parts { enqueue(t.id, part: i, p) }
             } catch {
-                fail(t.id)
+                fail(t.id, reason: "The show's file couldn't be reached.")
             }
             return
         }
-        do {
-            let playID = await AudioVersion.shared.preferred(t)
-            SongSources.remember(t.id, playID)
-            if freshLink { await StreamResolver.shared.invalidate(playID) }
-            let stream = try await StreamResolver.shared.resolve(playID, dataSaver: false, forDownload: true)
-            // A stream-only video (no audio file to save) can play but not be downloaded.
-            guard stream.source != "ios-hls" else { throw StreamError.noAudio }
-            SongLengths.remember(t.id, stream.duration ?? ResolvedStream.lengthFromURL(stream.url))
-            let total = try await Self.size(of: stream.url)
-            let parts = max(1, Int((Double(total) / Double(Self.partSize)).rounded(.up)))
-            var p = Pending(track: t, url: stream.url, total: total, parts: parts)
-            if let old = pending[t.id] { p.attempts = old.attempts }
-            pending[t.id] = p
-            received[t.id] = [:]
-            savePending()
-            for i in 0..<parts { enqueue(t.id, part: i, p) }
-        } catch {
-            fail(t.id)
+        // The version Drift plays (album or explicit, when found), then the song's own video if that one
+        // can't be saved. Each gets a second go with a fresh lookup before the song counts as failed.
+        let playID = await AudioVersion.shared.preferred(t)
+        let ids = playID == t.id ? [t.id] : [playID, t.id]
+        var problem: Error = StreamError.noAudio
+        for round in 0..<2 {
+            for id in ids {
+                do {
+                    if freshLink || round > 0 { await StreamResolver.shared.invalidate(id) }
+                    let stream = try await StreamResolver.shared.resolve(id, dataSaver: false, forDownload: true)
+                    // A stream-only video (no audio file to save) can play but not be downloaded.
+                    guard stream.source != "ios-hls" else { throw StreamError.noAudio }
+                    let total = try await Self.size(of: stream.url)
+                    SongSources.remember(t.id, id)
+                    SongLengths.remember(t.id, stream.duration ?? ResolvedStream.lengthFromURL(stream.url))
+                    let parts = max(1, Int((Double(total) / Double(Self.partSize)).rounded(.up)))
+                    var p = Pending(track: t, url: stream.url, total: total, parts: parts)
+                    if let old = pending[t.id] { p.attempts = old.attempts }
+                    pending[t.id] = p
+                    received[t.id] = [:]
+                    savePending()
+                    for i in 0..<parts { enqueue(t.id, part: i, p) }
+                    return
+                } catch {
+                    problem = error
+                }
+            }
         }
+        fail(t.id, reason: Self.reason(for: problem))
+    }
+
+    /// Why a song couldn't be downloaded, in words.
+    private static func reason(for error: Error) -> String {
+        if error is StreamError { return "YouTube only streams this one, so there's no file to save." }
+        if let e = error as? URLError {
+            switch e.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .dataNotAllowed:
+                return "Couldn't reach YouTube. Check your connection."
+            case .badServerResponse:
+                return "YouTube didn't give a usable file for this one."
+            default:
+                return "Download error: \(e.localizedDescription)"
+            }
+        }
+        if error is TimeoutError { return "YouTube took too long to answer." }
+        return "Couldn't find a file to save: \(error.localizedDescription)"
     }
 
     private func enqueue(_ id: String, part i: Int, _ p: Pending) {
@@ -225,7 +257,7 @@ final class DownloadManager {
     func partFailed(_ id: String, part: Int) {
         guard var p = pending[id] else { return }
         // Link may have stopped working: get a fresh one and try the whole song once more.
-        guard p.attempts < 1 else { fail(id); return }
+        guard p.attempts < 1 else { fail(id, reason: "The download kept getting cut off. Try again later."); return }
         p.attempts += 1
         pending[id] = p
         session.getAllTasks { tasks in
@@ -256,17 +288,18 @@ final class DownloadManager {
             let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.intValue ?? 0
             guard size > 10_000 else { throw URLError(.zeroByteResource) }
             Library.shared.markDownloaded(p.track)
+            failures[id] = nil
             finish(id)
             batchDone += 1
             updateContinued()
         } catch {
             try? FileManager.default.removeItem(at: dest)
-            fail(id)
+            fail(id, reason: "The saved file came out empty.")
         }
     }
 
-    private func fail(_ id: String) {
-        failed.insert(id)
+    private func fail(_ id: String, reason: String) {
+        failures[id] = reason
         finish(id)
         batchDone += 1
         updateContinued()
