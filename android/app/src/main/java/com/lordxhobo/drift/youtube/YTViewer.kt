@@ -118,6 +118,9 @@ object YTViewer {
         runCatching { CookieManager.getInstance().removeAllCookies(null) }
     }
 
+    /** The sign-in for downloading age-restricted songs: (cookies, SAPISID), or null when signed out. */
+    fun downloadAuth(): Pair<String, String>? = sapisid()?.let { cookie to it }
+
     private fun sapisid(): String? =
         cookie.split(';').map { it.trim() }.firstNotNullOfOrNull { kv ->
             val i = kv.indexOf('=')

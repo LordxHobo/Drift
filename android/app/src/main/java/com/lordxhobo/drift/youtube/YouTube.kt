@@ -117,7 +117,25 @@ object YouTube {
             return a
         }
         // Fallback: NewPipeExtractor's full extraction.
-        val info = StreamInfo.getInfo(yt, "https://www.youtube.com/watch?v=$id")
+        val a = pickAudio(StreamInfo.getInfo(yt, "https://www.youtube.com/watch?v=$id"))
+        audioCache[id] = a
+        return a
+    }
+
+    /**
+     * A song's audio looked up with your YouTube sign-in (for age-restricted songs; blocking). Not cached:
+     * it's used for one download straight away.
+     */
+    fun audioSignedIn(id: String, cookie: String, sapisid: String): Audio {
+        HttpDownloader.signIn.set(cookie to sapisid)
+        try {
+            return pickAudio(StreamInfo.getInfo(yt, "https://www.youtube.com/watch?v=$id"))
+        } finally {
+            HttpDownloader.signIn.remove()
+        }
+    }
+
+    private fun pickAudio(info: StreamInfo): Audio {
         val streams = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
         // AAC (M4A) plays everywhere; Opus (WebM) is a little better, and fine on Android 5 and later.
         val pick: AudioStream = streams.maxWithOrNull(compareBy<AudioStream>({ if (it.format == MediaFormat.M4A) 1 else 0 }, { it.averageBitrate }))
@@ -126,9 +144,7 @@ object YouTube {
         val kind = if (pick.format == MediaFormat.M4A) "AAC" else "Opus"
         val kbps = if (pick.averageBitrate > 0) " · ${pick.averageBitrate / 1000} kbps" else ""
         // YouTube links last about 6 hours: use them for 5.
-        val a = Audio(pick.content, System.currentTimeMillis() + 5 * 3600_000L, kind + kbps)
-        audioCache[id] = a
-        return a
+        return Audio(pick.content, System.currentTimeMillis() + 5 * 3600_000L, kind + kbps)
     }
 
     // Video (episodes)

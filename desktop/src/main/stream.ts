@@ -8,7 +8,7 @@ import vm from 'node:vm'
 import { Innertube, Platform, UniversalCache } from 'youtubei.js'
 import type { Types } from 'youtubei.js'
 import type { StreamInfo, Track } from '@shared/types'
-import { albumVersion, explicitVersion } from './ytmusic'
+import { albumVersion, explicitVersion, sameSong, versions as songVersions } from './ytmusic'
 import { getSettings } from './store'
 import { playbackCookie } from './ytviewer'
 
@@ -316,8 +316,11 @@ async function resolveFresh(key: string): Promise<Resolved> {
     return await quickResolve(id, want)
   } catch (e) {
     firstError = e instanceof Error ? e.message : String(e)
-    // Some songs really aren't playable; the other clients would say the same thing.
-    if (e instanceof NotPlayable && /unavailable|private|removed|terminated|age/i.test(firstError)) throw new Error(firstError)
+    // Some songs really aren't playable; the other clients would say the same thing. (Age-restricted ones
+    // still get the other clients when signed in to YouTube: they ask as your account.)
+    const signedIn = !!(await playbackCookie().catch(() => ''))
+    const gone = /unavailable|private|removed|terminated/i.test(firstError) || (!signedIn && /age/i.test(firstError))
+    if (e instanceof NotPlayable && gone) throw new Error(firstError)
   }
 
   const tube = await innertube().catch(() => undefined)
@@ -473,6 +476,36 @@ export function setLocalLookup(f: (id: string) => LocalAudio | undefined): void 
  * Saves a song's audio to `path` (via `path`.part, so an interrupted download carries on where it
  * stopped). Returns what was saved.
  */
+/**
+ * Where a song's download comes from: the version Drift plays, then the song's own video, then another
+ * upload of the same song on YouTube Music (same title, artist and length: often the plain audio of an
+ * age-restricted music video). The error lists what each one said.
+ */
+async function downloadSource(track: Track): Promise<{ playId: string; r: Resolved }> {
+  const preferred = await preferredId(track)
+  const ids = preferred === track.id ? [track.id] : [preferred, track.id]
+  const notes: string[] = []
+  for (const id of ids) {
+    try {
+      return { playId: id, r: await resolve(id) }
+    } catch (e) {
+      notes.push(e instanceof Error ? e.message : String(e))
+    }
+  }
+  if (!(await playbackCookie().catch(() => ''))) notes.push('Not signed in to YouTube (the YouTube viewer), which age-restricted songs need.')
+  const found = await songVersions(`${track.artist} ${track.title}`).catch(() => [] as Track[])
+  const others = found.filter((t) => !ids.includes(t.id) && sameSong(t, track, 6)).slice(0, 3)
+  for (const o of others) {
+    try {
+      return { playId: o.id, r: await resolve(o.id) }
+    } catch (e) {
+      notes.push(`Other upload: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  if (!others.length) notes.push('No other upload with the same title, artist and length.')
+  throw new Error([...new Set(notes)].join(' · '))
+}
+
 export async function downloadAudio(
   track: Track,
   path: string,
@@ -480,8 +513,7 @@ export async function downloadAudio(
   cancelled: () => boolean
 ): Promise<{ mime: string; size: number; playId: string }> {
   if (track.audioURL) return { ...(await downloadFeed(track.audioURL, path, onProgress, cancelled)), playId: track.id }
-  const playId = await preferredId(track)
-  const r = await resolve(playId)
+  const { playId, r } = await downloadSource(track)
   const part = path + '.part'
   let position = existsSync(part) ? statSync(part).size : 0
   const total = r.size ?? 0

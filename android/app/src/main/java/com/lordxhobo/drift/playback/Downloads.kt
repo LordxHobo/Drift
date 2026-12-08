@@ -76,10 +76,69 @@ object Downloads {
         update()
     }
 
+    /** Thrown with what each way of finding a song's file said. */
+    class DownloadProblem(message: String) : Exception(message)
+
+    /**
+     * Where a song's file comes from: the normal lookup, then with your YouTube sign-in (age-restricted
+     * songs), then another upload of the same song on YouTube Music (same title, artist and length: often
+     * the plain audio of an age-restricted music video). Blocking.
+     */
+    private fun source(t: Track): String {
+        val notes = mutableListOf<String>()
+        try {
+            return YouTube.audio(t.id).url
+        } catch (e: Exception) {
+            if (e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException) throw e
+            notes += "Normal download: ${e.message ?: e.javaClass.simpleName}"
+        }
+        val auth = com.lordxhobo.drift.youtube.YTViewer.downloadAuth()
+        if (auth != null) {
+            try {
+                return YouTube.audioSignedIn(t.id, auth.first, auth.second).url
+            } catch (e: Exception) {
+                notes += "With your YouTube sign-in: ${e.message ?: e.javaClass.simpleName}"
+            }
+        } else {
+            notes += "With your YouTube sign-in: not signed in to YouTube in Drift."
+        }
+        if (!t.isEpisode) {
+            val q = "${t.artist} ${t.title}"
+            val found = runCatching { YouTube.searchSongsBlocking(q) }.getOrDefault(emptyList()) +
+                runCatching { YouTube.searchVideosBlocking(q) }.getOrDefault(emptyList())
+            val others = found.distinctBy { it.id }.filter { it.id != t.id && sameSong(it, t) }.take(3)
+            var why = "none with the same title, artist and length."
+            for (o in others) {
+                try {
+                    return YouTube.audio(o.id).url
+                } catch (e: Exception) {
+                    why = "${others.size} found, none could be downloaded (${e.message ?: e.javaClass.simpleName})."
+                }
+            }
+            notes += "Other uploads: $why"
+        }
+        throw DownloadProblem(notes.joinToString("\n"))
+    }
+
+    /** The same song: matching title and artist (ignoring "(Official Video)" and the like), length within 6 s. */
+    private fun sameSong(a: Track, b: Track): Boolean {
+        fun clean(s: String) = s.lowercase().replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), "").filter { it.isLetterOrDigit() }
+        val ta = clean(a.title)
+        val tb = clean(b.title)
+        if (ta.isEmpty() || tb.isEmpty() || !(ta == tb || ta.contains(tb) || tb.contains(ta))) return false
+        val main = clean(b.artist.split(',').first())
+        val other = clean(a.artist)
+        if (main.isEmpty() || !(other.contains(main) || main.contains(other) || ta.contains(main))) return false
+        val x = a.duration
+        val y = b.duration
+        return x == null || y == null || kotlin.math.abs(x - y) <= 6
+    }
+
     /** Why a download failed, in words. */
     private fun reason(e: Throwable?): String {
         val text = e?.message.orEmpty()
         return when {
+            e is DownloadProblem -> e.message.orEmpty()
             e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException ->
                 "Couldn't reach YouTube. Check your connection."
             text.contains("No audio", ignoreCase = true) -> "YouTube has no audio file to save for this one."
@@ -221,6 +280,8 @@ object Downloads {
             progress = 0f
             val result = withContext(Dispatchers.IO) {
                 runCatching { fetch(next) }.recoverCatching {
+                    // Every way of finding the file already failed: no point repeating them.
+                    if (it is DownloadProblem) throw it
                     // Often an expired link: one more try with a fresh one.
                     YouTube.forget(next.id)
                     fetch(next)
@@ -244,7 +305,7 @@ object Downloads {
     /** Downloads one song to its file. Returns its size. Blocking. */
     private suspend fun fetch(t: Track): Long {
         // An episode from a show's feed: its own file; anything else: YouTube's audio.
-        val url = t.audioURL ?: YouTube.audio(t.id).url
+        val url = t.audioURL ?: source(t)
         val total = Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
         val tmp = File(dir, "${t.id}.part")
         val source = YouTubeDataSource(HttpDownloader.shared.client)
