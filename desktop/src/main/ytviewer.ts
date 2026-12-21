@@ -373,12 +373,36 @@ export async function ytWatchLater(videoId: string): Promise<void> {
 /** Pages still to load, by token (YouTube's next page needs the page before it). */
 const commentPages = new Map<string, Comments>()
 
+/** The threads shown, by comment id, so their replies can be fetched. */
+const threads = new Map<string, ReplyPage>()
+/** Reply pages still to load more from, by token. */
+const replyPages = new Map<string, ReplyPage>()
+
+/** A comment thread, or a page of its replies: both hold replies and can fetch the next ones. */
+interface ReplyPage {
+  replies?: { comment?: CommentView | null }[]
+  has_continuation: boolean
+  getReplies?: () => Promise<ReplyPage>
+  getContinuation(): Promise<ReplyPage>
+}
+type CommentView = NonNullable<Comments['contents'][number]['comment']>
+
 function commentsFrom(page: Comments): YTComment[] {
   const out: YTComment[] = []
   for (const thread of page.contents ?? []) {
     const c = thread.comment
     if (!c) continue
-    out.push({
+    if (thread.has_replies) {
+      threads.set(c.comment_id, thread as unknown as ReplyPage)
+      if (threads.size > 500) threads.delete(threads.keys().next().value as string)
+    }
+    out.push(commentOf(c))
+  }
+  return out
+}
+
+function commentOf(c: CommentView): YTComment {
+    return {
       id: c.comment_id,
       author: c.author?.name ?? '',
       authorAvatar: c.author?.thumbnails?.[0]?.url ?? c.author?.avatar_thumbnail_url ?? null,
@@ -389,9 +413,28 @@ function commentsFrom(page: Comments): YTComment[] {
       replies: Number(String(c.reply_count ?? '0').replace(/[^\d]/g, '')) || 0,
       pinned: !!c.is_pinned,
       byCreator: !!c.author_is_channel_owner
-    })
+    }
+}
+
+/** A comment's replies, a page at a time (`more`: the token for the next page). */
+export async function ytReplies(commentId: string, more?: string): Promise<{ comments: YTComment[]; more: string | null }> {
+  let page: ReplyPage
+  if (more && replyPages.has(more)) {
+    page = await replyPages.get(more)!.getContinuation()
+    replyPages.delete(more)
+  } else {
+    const thread = threads.get(commentId)
+    if (!thread?.getReplies) throw new Error('Load the comments again to see these replies.')
+    page = await thread.getReplies()
   }
-  return out
+  const comments = (page.replies ?? []).map((r) => r.comment).filter((c): c is CommentView => !!c).map(commentOf)
+  let token: string | null = null
+  if (page.has_continuation) {
+    token = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    replyPages.set(token, page)
+    if (replyPages.size > 40) replyPages.delete(replyPages.keys().next().value as string)
+  }
+  return { comments, more: token }
 }
 
 function keep(page: Comments): string | null {

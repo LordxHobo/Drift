@@ -700,6 +700,8 @@ export interface DriftApi {
   /** A video's comments, a page at a time (`more`: the token for the next page). */
   ytComments(videoId: string, sort: 'top' | 'newest', more?: string): Promise<{ comments: YTComment[]; more: string | null }>
   ytPostComment(videoId: string, text: string): Promise<void>
+  /** A comment's replies, a page at a time. */
+  ytReplies(commentId: string, more?: string): Promise<{ comments: YTComment[]; more: string | null }>
 
   updateState(): Promise<UpdateState>
   checkForUpdates(): Promise<void>
@@ -721,7 +723,7 @@ export const apiMethods: (keyof DriftApi)[] = [
   'setShareActivity', 'setAllowInvites', 'jamInvite', 'jamInviteAnswered', 'sendSong', 'inbox', 'refreshInbox', 'inboxSeen', 'inboxClear', 'setAllowSongs', 'usernameAvailable', 'updateProfile', 'setPrivateSession', 'playerState', 'connections', 'setOrbitToken', 'testOrbit',
   'podcasts', 'searchPodcasts', 'searchShows', 'channelPodcasts', 'channelEpisodes', 'followChannel', 'refreshPodcasts', 'episodeProgress', 'markPlayed',
   'videoFromLink', 'skipSegments',
-  'ytSignIn', 'ytSignOut', 'ytAccount', 'ytFeed', 'ytChannels', 'ytSearch', 'ytChannelVideos', 'ytVideo', 'ytSubscribe', 'ytLike', 'ytWatchLater', 'ytComments', 'ytPostComment'
+  'ytSignIn', 'ytSignOut', 'ytAccount', 'ytFeed', 'ytChannels', 'ytSearch', 'ytChannelVideos', 'ytVideo', 'ytSubscribe', 'ytLike', 'ytWatchLater', 'ytComments', 'ytPostComment', 'ytReplies'
 ]
 
 /** The phone stores dates as seconds since 2001-01-01. */

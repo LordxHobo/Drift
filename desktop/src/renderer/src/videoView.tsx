@@ -129,6 +129,21 @@ export function VideoSurface({ className, onExpand, controls, theater, onTheater
       claim()
     }
   }, [])
+  // Still mouse while it plays: the controls and the pointer fade away (like YouTube), back on any movement.
+  const [idle, setIdle] = useState(false)
+  const idleTimer = useRef<number | undefined>(undefined)
+  const wake = (): void => {
+    setIdle(false)
+    window.clearTimeout(idleTimer.current)
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2500)
+  }
+  useEffect(() => {
+    if (!p.playing) {
+      window.clearTimeout(idleTimer.current)
+      setIdle(false)
+    } else wake()
+    return () => window.clearTimeout(idleTimer.current)
+  }, [p.playing])
   const fullscreen = (): void => {
     window.clearTimeout(clickTimer.current)
     if (document.fullscreenElement) void document.exitFullscreen()
@@ -141,7 +156,14 @@ export function VideoSurface({ className, onExpand, controls, theater, onTheater
     clickTimer.current = window.setTimeout(toggle, 220)
   }
   return (
-    <div className={`video-surface ${className ?? ''} ${controls ? 'with-controls' : ''}`} ref={box} onClick={click} onDoubleClick={fullscreen}>
+    <div
+      className={`video-surface ${className ?? ''} ${controls ? 'with-controls' : ''} ${idle && p.playing ? 'idle' : ''}`}
+      ref={box}
+      onClick={click}
+      onDoubleClick={fullscreen}
+      onMouseMove={wake}
+      onMouseDown={wake}
+    >
       {!ready && p.current && (
         <div className="video-waiting">
           <TrackArt track={p.current} px={640} className="video-poster" radius={0} />

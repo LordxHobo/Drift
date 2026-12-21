@@ -626,35 +626,81 @@ function CommentSection({ videoId }: { videoId: string }): JSX.Element {
       {list === null && <Spinner />}
       {error && list?.length === 0 && <div className="empty small">{error}</div>}
       {list?.length === 0 && !error && <div className="empty small">No comments.</div>}
-      {list?.map((c) => (
-        <article key={c.id} className="yt-comment">
-          {c.authorAvatar ? <img className="yt-avatar" src={c.authorAvatar} alt="" /> : <span className="yt-avatar blank" />}
-          <div className="yt-comment-body">
-            <div className="yt-comment-meta">
-              {c.pinned && <span className="yt-pinned">Pinned</span>}
-              <button
-                className={`yt-comment-author ${c.byCreator ? 'creator' : ''}`}
-                onClick={() => c.authorChannelId && go({ name: 'yt-channel', id: c.authorChannelId })}
-              >
-                {c.author}
-              </button>
-              <span>{c.published}</span>
-            </div>
-            <p>{c.text}</p>
-            <div className="yt-comment-foot">
-              <Icon name="thumbUp" size={13} />
-              <span>{c.likes || ''}</span>
-              {c.replies > 0 && <span>{c.replies === 1 ? '1 reply' : `${c.replies} replies`}</span>}
-            </div>
-          </div>
-        </article>
-      ))}
+      {list?.map((c) => <CommentItem key={c.id} c={c} />)}
       {next && (
         <button className="btn yt-more" disabled={loading} onClick={() => void load(next)}>
           {loading ? <Spinner size={14} /> : 'More comments'}
         </button>
       )}
     </section>
+  )
+}
+
+/** One comment, with its replies under it once you open them. */
+function CommentItem({ c, reply = false }: { c: YTComment; reply?: boolean }): JSX.Element {
+  const [replies, setReplies] = useState<YTComment[] | null>(null)
+  const [open, setOpen] = useState(false)
+  const [next, setNext] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = async (more?: string): Promise<void> => {
+    setLoading(true)
+    setError(null)
+    try {
+      const r = await drift.ytReplies(c.id, more)
+      setReplies((old) => (more ? [...(old ?? []), ...r.comments] : r.comments))
+      setNext(r.more)
+    } catch (e) {
+      setError(cleanMessage(e))
+    } finally {
+      setLoading(false)
+    }
+  }
+  const toggle = (): void => {
+    if (open) return setOpen(false)
+    setOpen(true)
+    if (replies === null) void load()
+  }
+  const label = c.replies === 1 ? '1 reply' : `${c.replies} replies`
+  return (
+    <article className={`yt-comment ${reply ? 'reply' : ''}`}>
+      {c.authorAvatar ? <img className="yt-avatar" src={c.authorAvatar} alt="" /> : <span className="yt-avatar blank" />}
+      <div className="yt-comment-body">
+        <div className="yt-comment-meta">
+          {c.pinned && <span className="yt-pinned">Pinned</span>}
+          <button
+            className={`yt-comment-author ${c.byCreator ? 'creator' : ''}`}
+            onClick={() => c.authorChannelId && go({ name: 'yt-channel', id: c.authorChannelId })}
+          >
+            {c.author}
+          </button>
+          <span>{c.published}</span>
+        </div>
+        <p>{c.text}</p>
+        <div className="yt-comment-foot">
+          <Icon name="thumbUp" size={13} />
+          <span>{c.likes || ''}</span>
+        </div>
+        {!reply && c.replies > 0 && (
+          <button className="yt-replies-toggle" aria-expanded={open} onClick={toggle}>
+            <Icon name={open ? 'chevronUp' : 'chevronDown'} size={14} />
+            {open ? 'Hide replies' : label}
+          </button>
+        )}
+        {open && (
+          <div className="yt-replies">
+            {replies === null && loading && <Spinner size={16} />}
+            {error && <div className="empty small">{error}</div>}
+            {replies?.map((r) => <CommentItem key={r.id} c={r} reply />)}
+            {next && (
+              <button className="yt-replies-toggle" disabled={loading} onClick={() => void load(next)}>
+                {loading ? <Spinner size={14} /> : 'More replies'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
   )
 }
 

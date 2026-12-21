@@ -295,6 +295,7 @@ const api: DriftApi = {
   ytLike: (id) => ytviewer.ytLike(id),
   ytWatchLater: (id) => ytviewer.ytWatchLater(id),
   ytComments: (id, sort, more) => ytviewer.ytComments(id, sort, more),
+  ytReplies: (id, more) => ytviewer.ytReplies(id, more),
   ytPostComment: (id, text) => ytviewer.ytPostComment(id, text),
 
   updateState: async () => getUpdateState(),

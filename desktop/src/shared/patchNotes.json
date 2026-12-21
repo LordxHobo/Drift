@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 82,
+      "date": "2026-12-21",
+      "title": "Comment replies, and a tidier full screen",
+      "notes": [
+        {
+          "text": "YouTube viewer: tap \"replies\" under a comment to read the replies, with More replies for long threads.",
+          "platforms": ["desktop"]
+        },
+        {
+          "text": "Videos: when the mouse is still for a moment while a video plays, the controls and the pointer fade away, in full screen too. Move the mouse to bring them back.",
+          "platforms": ["desktop"]
+        }
+      ]
+    },
+    {
       "id": 81,
       "date": "2026-12-08",
       "title": "Age-restricted downloads everywhere",

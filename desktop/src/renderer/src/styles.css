@@ -5584,6 +5584,16 @@ a.btn.disabled {
 .video-surface.with-controls:focus-within .video-controls {
   opacity: 1;
 }
+/* Mouse still for a moment while playing (in full screen too): controls and pointer fade away. */
+.video-surface.idle,
+.video-surface.idle * {
+  cursor: none !important;
+}
+.video-surface.idle .video-controls,
+.video-surface.idle .video-tools {
+  opacity: 0 !important;
+  transition: opacity 0.4s;
+}
 .video-controls .progress.video-timeline {
   width: 100%;
 }
@@ -5774,6 +5784,33 @@ a.btn.disabled {
 }
 .btn.yt-more {
   align-self: flex-start;
+}
+/* Replies: opened under their comment, a little smaller. */
+.yt-replies-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #3ea6ff;
+}
+.yt-replies-toggle:hover {
+  background: var(--surface2);
+}
+.yt-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+.yt-comment.reply .yt-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
 }
 .video-controls .progress.video-timeline {
   max-width: none;
