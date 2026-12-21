@@ -59,10 +59,8 @@ struct RootView: View {
                     .environment(\.stackName, "ytLibrary")
                         .opacity(tab == .ytLibrary ? 1 : 0)
                         .allowsHitTesting(tab == .ytLibrary)
-                    NavigationStack(path: $ytSearchPath) { YTSearchView().withRoutes() }
-                    .environment(\.stackName, "ytSearch")
-                        .opacity(tab == .ytSearch ? 1 : 0)
-                        .allowsHitTesting(tab == .ytSearch)
+                    // Search opens from the header's magnifier (a page on the current tab), not as a
+                    // hidden tab of its own: a hidden one grabbed the keyboard as soon as it loaded.
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
