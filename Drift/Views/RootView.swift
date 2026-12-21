@@ -90,6 +90,15 @@ struct RootView: View {
             .fullScreenCover(isPresented: $social.showOnboarding) {
                 OnboardingView()
             }
+        // The YouTube side: a fade behind the clock, so videos scrolling up don't run into it.
+        .overlay(alignment: .top) {
+            // (Not over a video, which starts right under the clock.)
+            if yt.on && !ui.showPlayer && !ui.watchPages.contains(where: { $0.hasPrefix("\(tab)#") && !$0.hasSuffix("#search") }) {
+                RTTopFade()
+            }
+        }
+        // The YouTube side hides the home bar line (it comes back with a touch).
+        .persistentSystemOverlays(yt.on ? .hidden : .automatic)
         // The iPod theme: its own screen over everything (Settings is in its main menu).
         .overlay {
             if AppSettings.shared.uiStyle == .ipod {
@@ -100,7 +109,7 @@ struct RootView: View {
         .overlay {
             ProfileDrawer(isOpen: $ui.showDrawer, open: openFromDrawer)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background((yt.on ? RT.bg : Theme.bg).ignoresSafeArea())
         .foregroundStyle(Theme.text)
         .tint(settings.accent)
         .fullScreenCover(isPresented: $ui.showPlayer) {
@@ -173,6 +182,27 @@ struct RootView: View {
 
 extension RootView {
     @ViewBuilder var bottomBars: some View {
+        if yt.on {
+            // The YouTube side: the pill dock (hidden while a video or search is open).
+            VStack(spacing: 8) {
+                if RemoteControl.shared.target != nil {
+                    RemoteMiniPlayer { ui.showRemote = true }
+                        .foregroundStyle(Theme.text)
+                        .environment(\.colorScheme, .dark)
+                        .padding(.horizontal, 14)
+                }
+                if !ui.watchPages.contains(where: { $0.hasPrefix("\(tab)#") }) {
+                    RTDock(tab: $tab, reselect: backToStart)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: ui.watchPages)
+        } else {
+            musicBars
+        }
+    }
+
+    @ViewBuilder var musicBars: some View {
         // Glass effects and the Apple Music style both float the bars over the page.
         let floating = DriftGlass.isOn || Theme.isMusic
         VStack(spacing: floating ? 8 : 0) {

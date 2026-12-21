@@ -27,6 +27,7 @@ enum Route: Hashable {
     case ytChannel(String)
     case ytWatch(String)
     case ytFeed(YTFeed)
+    case ytSearch
 }
 
 extension View {
@@ -60,6 +61,7 @@ extension View {
             case .ytChannel(let id): YTChannelView(id: id)
             case .ytWatch(let id): YTWatchView(id: id)
             case .ytFeed(let f): YTFeedView(feed: f)
+            case .ytSearch: YTSearchView()
             }
             }
             .modifier(BottomBarSpace())

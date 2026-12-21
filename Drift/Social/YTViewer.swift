@@ -28,6 +28,8 @@ struct YTVideo: Hashable, Identifiable {
     var views: String
     var published: String
     var live: Bool
+    /// The channel's picture, when YouTube sends it with the video.
+    var channelAvatar: URL? = nil
 
     /// As something the player can play: an episode that always shows its picture.
     var track: Track {
@@ -48,6 +50,10 @@ struct YTVideoDetails {
     var related: [YTVideo]
     /// Where the comments start.
     var commentsToken: String?
+    /// "12K", as YouTube shows it (empty when hidden).
+    var likes: String = ""
+    /// How many comments, as YouTube shows it ("1.2K").
+    var commentCount: String = ""
 }
 
 struct YTComment: Identifiable, Hashable {
@@ -61,6 +67,8 @@ struct YTComment: Identifiable, Hashable {
     var replies: Int
     var pinned: Bool
     var byCreator: Bool
+    /// Where its replies start (nil when it has none, or for a reply).
+    var repliesToken: String? = nil
 }
 
 struct YTCommentsPage {
@@ -71,10 +79,11 @@ struct YTCommentsPage {
 }
 
 enum YTFeed: String, Hashable, CaseIterable {
-    case subscriptions = "FEsubscriptions", history = "FEhistory", watchLater = "VLWL", liked = "VLLL"
+    case home = "FEwhat_to_watch", subscriptions = "FEsubscriptions", history = "FEhistory", watchLater = "VLWL", liked = "VLLL"
     var title: String {
         switch self {
-        case .subscriptions: "Home"
+        case .home: "Home"
+        case .subscriptions: "Subscriptions"
         case .history: "History"
         case .watchLater: "Watch later"
         case .liked: "Liked videos"
@@ -96,6 +105,17 @@ final class YTViewer {
     private(set) var on = false
     /// The sign-in page is open.
     var signingIn = false
+    /// Channel pictures seen so far, by channel id (for videos that come without one).
+    private(set) var avatars: [String: URL] = [:]
+
+    /// A channel's picture, from the video or from what's been seen.
+    func avatar(for v: YTVideo) -> URL? {
+        v.channelAvatar ?? v.channelId.flatMap { avatars[$0] }
+    }
+
+    private func remember(_ list: [YTVideo]) {
+        for v in list { if let id = v.channelId, let a = v.channelAvatar { avatars[id] = a } }
+    }
 
     /// What the sign-in page and requests say they are: Safari (Google refuses sign-in in apps' web views).
     static let signInUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
@@ -225,7 +245,9 @@ final class YTViewer {
     // MARK: Feeds
 
     func feed(_ f: YTFeed) async throws -> [YTVideo] {
-        YT.videos(try await post("browse", ["browseId": f.rawValue]))
+        let list = YT.videos(try await post("browse", ["browseId": f.rawValue]))
+        remember(list)
+        return list
     }
 
     func channels() async throws -> [YTChannel] {
@@ -245,11 +267,23 @@ final class YTViewer {
             o.values.forEach(walk)
         }
         walk(YT.find(data, "guideSubscriptionsSectionRenderer"))
+        for c in out { if let a = c.avatar { avatars[c.id] = a } }
         return out
     }
 
     func search(_ q: String) async throws -> [YTVideo] {
-        YT.videos(try await post("search", ["query": q, "params": "EgIQAQ%3D%3D"]))
+        let list = YT.videos(try await post("search", ["query": q, "params": "EgIQAQ%3D%3D"]))
+        remember(list)
+        return list
+    }
+
+    /// What people search for that starts like this (YouTube's own suggestions).
+    func suggestions(_ q: String) async -> [String] {
+        var c = URLComponents(string: "https://suggestqueries.google.com/complete/search")!
+        c.queryItems = [.init(name: "client", value: "firefox"), .init(name: "ds", value: "yt"), .init(name: "q", value: q)]
+        guard let url = c.url, let (data, _) = try? await URLSession.shared.data(from: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [Any], json.count > 1 else { return [] }
+        return ((json[1] as? [Any]) ?? []).compactMap { $0 as? String }
     }
 
     func channel(_ id: String) async throws -> (YTChannel, [YTVideo]) {
@@ -263,7 +297,9 @@ final class YTViewer {
             if v.channelId == nil { v.channelId = id }
             return v
         }
-        return (YTChannel(id: id, name: name, avatar: YT.lastThumb(YT.get(meta, "avatar")) ?? YT.lastThumb(YT.find(header, "avatar"))), list)
+        let channel = YTChannel(id: id, name: name, avatar: YT.lastThumb(YT.get(meta, "avatar")) ?? YT.lastThumb(YT.find(header, "avatar")))
+        if let a = channel.avatar { avatars[id] = a }
+        return (channel, list)
     }
 
     func video(_ id: String) async throws -> YTVideoDetails {
@@ -272,6 +308,13 @@ final class YTViewer {
         let secondary = YT.find(data, "videoSecondaryInfoRenderer")
         let owner = YT.find(secondary, "videoOwnerRenderer")
         let subscribe = YT.find(secondary, "subscribeButtonRenderer")
+        let likeButton = YT.find(YT.find(data, "segmentedLikeDislikeButtonViewModel"), "likeButtonViewModel")
+        let likes = YT.str(YT.get(YT.find(likeButton, "buttonViewModel"), "title")) ?? ""
+        let commentCount = YT.text(YT.find(YT.find(data, "commentsEntryPointHeaderRenderer"), "commentCount"))
+        let related = YT.videos(YT.find(data, "secondaryResults")).filter { $0.id != id && !$0.live }
+        remember(related)
+        let ownerId = YT.str(YT.get(YT.get(YT.get(owner, "navigationEndpoint"), "browseEndpoint"), "browseId")) ?? ""
+        if !ownerId.isEmpty, let a = YT.lastThumb(YT.get(owner, "thumbnail")) { avatars[ownerId] = a }
         return YTVideoDetails(
             id: id,
             title: YT.text(YT.get(primary, "title")),
@@ -282,8 +325,10 @@ final class YTViewer {
                                name: YT.text(YT.get(owner, "title")), avatar: YT.lastThumb(YT.get(owner, "thumbnail"))),
             subscribers: YT.text(YT.get(owner, "subscriberCountText")),
             subscribed: (YT.get(subscribe, "subscribed") as? Bool) == true,
-            related: YT.videos(YT.find(data, "secondaryResults")).filter { $0.id != id && !$0.live },
-            commentsToken: YT.commentsStart(data)
+            related: related,
+            commentsToken: YT.commentsStart(data),
+            likes: likes.contains(where: \.isNumber) ? likes : "",
+            commentCount: commentCount
         )
     }
 
@@ -296,6 +341,10 @@ final class YTViewer {
 
     func like(_ videoId: String) async throws {
         _ = try await post("like/like", ["target": ["videoId": videoId]])
+    }
+
+    func dislike(_ videoId: String) async throws {
+        _ = try await post("like/dislike", ["target": ["videoId": videoId]])
     }
 
     func watchLater(_ videoId: String) async throws {
@@ -385,7 +434,8 @@ enum YT {
                 duration: len.flatMap(seconds),
                 views: parts.count > 1 ? parts[1].first ?? "" : "",
                 published: parts.count > 1 && parts[1].count > 1 ? parts[1][1] : "",
-                live: badges.contains { $0.localizedCaseInsensitiveContains("live") }
+                live: badges.contains { $0.localizedCaseInsensitiveContains("live") },
+                channelAvatar: lastThumb(find(get(meta, "image"), "avatarViewModel"))
             )
         }
         guard let id = str(v["videoId"]) else { return nil }
@@ -398,7 +448,8 @@ enum YT {
             duration: seconds(lenText),
             views: text(v["shortViewCountText"]).nonEmpty ?? text(v["viewCountText"]),
             published: text(v["publishedTimeText"]),
-            live: (str(find(v["thumbnailOverlays"], "style")) ?? "").contains("LIVE")
+            live: (str(find(v["thumbnailOverlays"], "style")) ?? "").contains("LIVE"),
+            channelAvatar: lastThumb(find(v["channelThumbnailSupportedRenderers"], "thumbnail")) ?? lastThumb(v["channelThumbnail"])
         )
     }
 
@@ -462,8 +513,15 @@ enum YT {
             if let thread = o["commentThreadRenderer"] as? [String: Any] {
                 let view = get(get(thread, "commentViewModel"), "commentViewModel")
                 if let key = str(get(view, "commentKey")), let p = payloads[key] {
-                    out.append(comment(p, pinned: get(view, "pinnedText") != nil))
+                    var c = comment(p, pinned: get(view, "pinnedText") != nil)
+                    c.repliesToken = str(get(find(get(thread, "replies"), "continuationCommand"), "token"))
+                    out.append(c)
                 }
+                return
+            }
+            // A page of replies: the comments come on their own, without threads.
+            if let view = o["commentViewModel"] as? [String: Any], let key = str(view["commentKey"]) {
+                if let p = payloads[key] { out.append(comment(p, pinned: false)) }
                 return
             }
             if let cont = o["continuationItemRenderer"] {

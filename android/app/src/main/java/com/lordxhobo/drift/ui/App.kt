@@ -58,7 +58,7 @@ fun DriftRoot() {
             !Nav.back() -> Nav.tab = Nav.homeTab
         }
     }
-    Box(Modifier.fillMaxSize().background(DriftColors.bg)) {
+    Box(Modifier.fillMaxSize().background(if (com.lordxhobo.drift.youtube.YTViewer.on) RT.bg else DriftColors.bg)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
                 val screen = Nav.top
@@ -66,7 +66,28 @@ fun DriftRoot() {
             }
             // (The YouTube viewer has no bar: its video floats over the pages instead.)
             if (Remote.target != null) RemoteMiniBar() else if (Playback.current != null && !com.lordxhobo.drift.youtube.YTViewer.on) MiniPlayer()
-            TabBar()
+            // The YouTube side has its pill dock (below) instead.
+            if (!com.lordxhobo.drift.youtube.YTViewer.on) TabBar()
+        }
+        val yt = com.lordxhobo.drift.youtube.YTViewer.on
+        if (yt && Nav.top !is Screen.YTWatch && Nav.top != Screen.YTSearch && !UiState.showPlayer) {
+            RTDock(Modifier.align(Alignment.BottomCenter))
+        }
+        // The YouTube side hides the navigation bar (a swipe up from the edge brings it back for a moment).
+        val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(yt, videoFullScreen) {
+            val window = activity?.window
+            if (window != null && !videoFullScreen) {
+                val c = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                if (yt) {
+                    c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    c.hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    c.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+                }
+            }
+            onDispose {}
         }
         YTWebParking()
         YTPictureInPicture()

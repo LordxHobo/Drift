@@ -2,6 +2,37 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 83,
+      "date": "2026-12-21",
+      "title": "A new look for the YouTube side",
+      "notes": [
+        {
+          "text": "The YouTube side has its own look: the RETUBE header with Drift's play-bars logo, rounded video cards with channel pictures, and a pill dock with Subscriptions, Home and You.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Home now shows what YouTube recommends for you. Subscriptions shows your channels in a row (a red ring means new videos) with All, Today, Videos and Live filters. You has your history, Watch later, Liked videos, downloads and the switch back to Drift Music.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Search opens from the magnifier, with your recent searches and YouTube's suggestions as you type.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "The video page has a like and dislike button with the like count, share, and a comments card. Comments now show their replies too.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "New controls on the video: minimise, picture in picture and quality at the top; previous, play and next in the middle; the time, full screen and the scrubber at the bottom. Double-tap still jumps 10 seconds.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "AirPlay is on the video's controls.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 82,
       "date": "2026-12-21",
       "title": "Comment replies, and a tidier full screen",

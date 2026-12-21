@@ -154,76 +154,6 @@ private struct YTSignInWeb: UIViewRepresentable {
 
 // MARK: Pieces
 
-private struct VideoCard: View {
-    let video: YTVideo
-    let list: [YTVideo]
-
-    var body: some View {
-        // One tap: start it and open its page (a link plus a separate tap didn't always start it).
-        Button { playVideo(video, after: Array(list.drop { $0.id != video.id }.dropFirst())) } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Thumb(video: video)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(video.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text([video.channel, video.views, video.published].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 14)
-            }
-            .padding(.bottom, 18)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct Thumb: View {
-    let video: YTVideo
-    var corner: CGFloat = 0
-
-    var body: some View {
-        Theme.surface
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .overlay {
-                AsyncImage(url: video.thumbnail) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .overlay(alignment: .bottomTrailing) {
-                if video.live || video.duration != nil {
-                    Text(video.live ? "LIVE" : timeText(video.duration ?? 0))
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(video.live ? Color.ytRed : .black.opacity(0.8), in: RoundedRectangle(cornerRadius: 4))
-                        .padding(6)
-                }
-            }
-    }
-}
-
-private struct SmallVideoRow: View {
-    let video: YTVideo
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Thumb(video: video, corner: 8).frame(width: 150)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(video.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                Text(video.channel).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
-                Text([video.views, video.published].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .contentShape(Rectangle())
-    }
-}
-
 private struct Round: View {
     let url: URL?
     let size: CGFloat
@@ -247,8 +177,8 @@ private final class YTLoad<T> {
     }
 }
 
-private struct VideoListView<Header: View>: View {
-    let title: String
+/// A page of video cards (after an optional header), with loading, failure and empty states.
+private struct RTVideoList<Header: View>: View {
     let videos: [YTVideo]?
     let error: String?
     let empty: String
@@ -261,62 +191,65 @@ private struct VideoListView<Header: View>: View {
                 header
                 if let videos {
                     if videos.isEmpty {
-                        Text(empty).foregroundStyle(Theme.muted).padding(20)
+                        Text(empty)
+                            .font(RT.font(14))
+                            .foregroundStyle(RT.grey)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(30)
                     }
-                    ForEach(videos) { VideoCard(video: $0, list: videos) }
+                    ForEach(videos) { RTVideoCard(video: $0, list: videos) }
                 } else if let error {
-                    VStack(spacing: 10) {
-                        Text(error).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                        Button("Try again") { Task { await reload() } }
+                    VStack(spacing: 12) {
+                        Text(error).font(RT.font(14)).foregroundStyle(RT.grey).multilineTextAlignment(.center)
+                        Button { Task { await reload() } } label: {
+                            Text("Try again")
+                                .font(RT.font(13, .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .frame(height: 32)
+                                .background(RT.button, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(24)
+                    .padding(30)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(30)
+                    ProgressView().tint(.white).frame(maxWidth: .infinity).padding(40)
                 }
             }
         }
         .refreshable { await reload() }
-        .navigationTitle(title)
-        .background(Theme.bg)
+        .background(RT.bg)
+    }
+}
 
+/// Pages opened from the YouTube side keep a plain dark bar with a back button.
+private extension View {
+    func rtPageBar(_ title: String) -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(RT.bg, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
     }
 }
 
 // MARK: Tabs
 
+/// Home: what YouTube recommends for you (your subscriptions when it has nothing).
 struct YTHomeView: View {
-    @State private var load = YTLoad { try await YTViewer.shared.feed(.subscriptions) }
-    @State private var chip = 0
-    private var ui: UIState { .shared }
+    @State private var load = YTLoad {
+        let list = try await YTViewer.shared.feed(.home)
+        if list.isEmpty { return try await YTViewer.shared.feed(.subscriptions) }
+        return list
+    }
 
     var body: some View {
-        let list = load.value?.filter { v in chip == 1 ? (v.duration ?? 0) >= 1200 : chip == 2 ? v.live : true }
-        VideoListView(title: "Home", videos: list, error: load.error, empty: "Nothing new from your subscriptions.", reload: load.run) {
-            HStack(spacing: 8) {
-                ForEach(Array(["All", "20 min+", "Live"].enumerated()), id: \.offset) { i, label in
-                    Button { chip = i } label: {
-                        Text(label)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(chip == i ? Color.black : Theme.text)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(chip == i ? Theme.text : Theme.surface2, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+        RTVideoList(videos: load.value, error: load.error,
+                    empty: "Nothing to show yet. Watch a few videos and YouTube fills this in.", reload: load.run) {
+            RTHeader()
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { ui.showDrawer = true } label: {
-                    Round(url: YTViewer.shared.account?.avatar, size: 32)
-                }
-                .accessibilityLabel("Menu")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .task { if load.value == nil { await load.run() } }
         .task { _ = await YTViewer.shared.loadAccount() }
     }
@@ -330,100 +263,409 @@ struct YTFeedView: View {
         _load = State(initialValue: YTLoad { try await YTViewer.shared.feed(feed) })
     }
     var body: some View {
-        VideoListView(title: feed.title, videos: load.value, error: load.error, empty: "Nothing here yet.", reload: load.run) { EmptyView() }
+        RTVideoList(videos: load.value, error: load.error, empty: "Nothing here yet.", reload: load.run) { Color.clear.frame(height: 8) }
+            .rtPageBar(feed.title)
             .task { if load.value == nil { await load.run() } }
     }
 }
 
+/// Search: the field at the top (back arrow on its left), what you searched before and YouTube's
+/// suggestions while you type, then the videos once you search.
 struct YTSearchView: View {
     @State private var q = ""
     @State private var results: [YTVideo]?
     @State private var error: String?
-    @State private var asked = false
+    @State private var searched = false
+    @State private var suggestions: [String] = []
+    @State private var recent: [String] = UserDefaults.standard.stringArray(forKey: "yt.recentSearches") ?? []
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.stackName) private var stack
 
     var body: some View {
-        VideoListView(title: "Search", videos: asked ? results : [], error: error,
-                      empty: asked ? "No videos found." : "Search YouTube for videos.", reload: search) { EmptyView() }
-            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search YouTube")
-            .onSubmit(of: .search) { Task { await search() } }
+        VStack(spacing: 0) {
+            bar
+            if searched && !focused {
+                RTVideoList(videos: results, error: error, empty: "No videos found.", reload: { await search(q) }) {
+                    Color.clear.frame(height: 4)
+                }
+            } else {
+                suggestionList
+            }
+        }
+        .background(RT.bg)
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            UIState.shared.watchPages.insert("\(stack)#search")
+            if !searched { focused = true }
+        }
+        .onDisappear { UIState.shared.watchPages.remove("\(stack)#search") }
+        .task(id: q) {
+            let text = q.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { suggestions = []; return }
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            suggestions = await YTViewer.shared.suggestions(text)
+        }
     }
 
-    private func search() async {
-        let text = q.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        asked = true
+    private var bar: some View {
+        HStack(spacing: 10) {
+            Button { dismiss() } label: {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            HStack(spacing: 8) {
+                TextField("", text: $q, prompt: Text("Search YouTube").foregroundStyle(RT.grey))
+                    .font(RT.font(15))
+                    .foregroundStyle(.white)
+                    .tint(RT.red)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { submit(q) }
+                if focused && !q.isEmpty {
+                    Button { q = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(RT.grey)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear")
+                }
+                Button { submit(q) } label: { RTSearchIcon(size: 19) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search")
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 13)
+            .frame(height: 30)
+            .background(RT.field, in: Capsule())
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 5)
+        .frame(height: 30)
+        .padding(.top, -7)
+        .padding(.bottom, 12)
+    }
+
+    private var suggestionList: some View {
+        let typed = !q.trimmingCharacters(in: .whitespaces).isEmpty
+        let items = typed ? suggestions : recent
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(items, id: \.self) { item in
+                    HStack(spacing: 14) {
+                        Image(systemName: typed ? "magnifyingglass" : "clock.arrow.circlepath")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(RT.grey)
+                            .frame(width: 24)
+                        Text(item)
+                            .font(RT.font(15, .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button { q = item } label: {
+                            Image(systemName: "arrow.up.left")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(RT.grey)
+                                .frame(width: 36, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Put \(item) in the search")
+                    }
+                    .padding(.leading, RT.margin)
+                    .padding(.trailing, 6)
+                    .frame(height: 48)
+                    .contentShape(Rectangle())
+                    .onTapGesture { submit(item) }
+                    .contextMenu {
+                        if !typed {
+                            Button(role: .destructive) { forget(item) } label: { Label("Remove from history", systemImage: "trash") }
+                        }
+                    }
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func submit(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        q = t
+        recent = Array(([t] + recent.filter { $0.caseInsensitiveCompare(t) != .orderedSame }).prefix(15))
+        UserDefaults.standard.set(recent, forKey: "yt.recentSearches")
+        focused = false
+        searched = true
+        Task { await search(t) }
+    }
+
+    private func forget(_ item: String) {
+        recent.removeAll { $0 == item }
+        UserDefaults.standard.set(recent, forKey: "yt.recentSearches")
+    }
+
+    private func search(_ text: String) async {
         results = nil
         error = nil
         do { results = try await YTViewer.shared.search(text) } catch { self.error = error.localizedDescription }
     }
 }
 
+/// Subscriptions: your channels in a sideways row (a red ring when they have something new), filters,
+/// then the newest videos from them.
 struct YTSubscriptionsView: View {
-    @State private var load = YTLoad { try await YTViewer.shared.channels() }
+    @State private var channels = YTLoad { try await YTViewer.shared.channels() }
+    @State private var load = YTLoad { try await YTViewer.shared.feed(.subscriptions) }
+    @State private var chip = 0
+
     var body: some View {
-        List {
-            if let list = load.value {
-                if list.isEmpty { Text("Channels you subscribe to on YouTube show up here.").foregroundStyle(Theme.muted) }
-                ForEach(list) { c in
-                    NavigationLink(value: Route.ytChannel(c.id)) {
-                        HStack(spacing: 12) {
-                            Round(url: c.avatar, size: 42)
-                            Text(c.name).lineLimit(1)
-                            Spacer()
-                            if c.fresh { Circle().fill(Color.ytRed).frame(width: 8, height: 8) }
-                        }
-                    }
-                    .listRowBackground(Theme.bg)
-                }
-            } else if let e = load.error {
-                Text(e).foregroundStyle(Theme.muted)
-            } else {
-                ProgressView()
-            }
+        RTVideoList(videos: load.value?.filter(keep), error: load.error,
+                    empty: chip == 0 ? "Nothing new from your subscriptions." : "Nothing here right now.",
+                    reload: { await load.run(); await channels.run() }) {
+            RTHeader()
+            channelRow
+            RTChips(labels: ["All", "Today", "Videos", "Live"], selected: $chip)
+                .padding(.vertical, 16)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("Subscriptions")
-        .refreshable { await load.run() }
+        .toolbar(.hidden, for: .navigationBar)
         .task { if load.value == nil { await load.run() } }
+        .task { if channels.value == nil { await channels.run() } }
+    }
+
+    private func keep(_ v: YTVideo) -> Bool {
+        switch chip {
+        case 1:
+            let p = v.published.lowercased()
+            return v.live || ["second", "minute", "hour"].contains { p.contains($0) }
+        case 2: return !v.live
+        case 3: return v.live
+        default: return true
+        }
+    }
+
+    @ViewBuilder private var channelRow: some View {
+        if let list = channels.value, !list.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(list) { c in
+                        NavigationLink(value: Route.ytChannel(c.id)) {
+                            VStack(spacing: 8) {
+                                RTAvatar(url: c.avatar, name: c.name, size: 46)
+                                    .padding(3)
+                                    .overlay(Circle().stroke(c.fresh ? RT.red : .clear, lineWidth: 2.3))
+                                Text(c.name)
+                                    .font(RT.font(11, .medium))
+                                    .foregroundStyle(c.fresh ? Color(white: 0.87) : RT.grey)
+                                    .lineLimit(1)
+                                    .frame(width: 60)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(c.fresh ? "\(c.name), new videos" : c.name)
+                    }
+                }
+                .padding(.horizontal, RT.margin)
+            }
+        } else if channels.value == nil && channels.error == nil {
+            ProgressView().tint(.white).frame(maxWidth: .infinity).frame(height: 70)
+        }
     }
 }
 
+/// You: your account, history, playlists, downloads, the way back to music, and settings.
 struct YTLibraryView: View {
+    @State private var history = YTLoad { try await YTViewer.shared.feed(.history) }
+    @State private var later = YTLoad { try await YTViewer.shared.feed(.watchLater) }
+    @State private var liked = YTLoad { try await YTViewer.shared.feed(.liked) }
     private var yt: YTViewer { .shared }
+
     var body: some View {
-        List {
-            HStack(spacing: 14) {
-                Round(url: yt.account?.avatar, size: 56)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(yt.account?.name ?? "YouTube").font(.system(size: 18, weight: .bold))
-                    if let h = yt.account?.handle, !h.isEmpty { Text(h).font(.system(size: 13)).foregroundStyle(Theme.muted) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                RTHeader()
+                profile
+                    .padding(.horizontal, RT.margin)
+                    .padding(.top, 2)
+                section("History", .ytFeed(.history))
+                    .padding(.top, 24)
+                historyRow
+                section("Playlists", nil)
+                    .padding(.top, 22)
+                HStack(alignment: .top, spacing: 10) {
+                    playlistTile("Watch later", .watchLater, later.value, RT.card)
+                    playlistTile("Liked videos", .liked, liked.value, RT.card)
                 }
+                .padding(.horizontal, RT.margin)
+                VStack(spacing: 0) {
+                    NavigationLink(value: Route.downloads) {
+                        row("Downloads", "Songs and videos saved on this iPhone") {
+                            Image(systemName: "arrow.down.to.line").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Button { yt.turn(false) } label: {
+                        row("Switch to Drift Music", "Your songs, playlists and podcasts") { DriftBarsIcon() }
+                    }
+                    .buttonStyle(.plain)
+                    NavigationLink(value: Route.settings) {
+                        row("Settings", nil) {
+                            Image(systemName: "gearshape.fill").font(.system(size: 20)).foregroundStyle(.white)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Button(role: .destructive) { yt.signOut() } label: {
+                        Text("Sign out of YouTube")
+                            .font(RT.font(14, .semibold))
+                            .foregroundStyle(RT.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, RT.margin)
+                            .frame(height: 48)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 18)
             }
-            .listRowBackground(Theme.bg)
-            if let id = yt.account?.channelId {
-                row("Your channel", "person.crop.square", .ytChannel(id))
-            }
-            row("History", "clock.arrow.circlepath", .ytFeed(.history))
-            row("Watch later", "clock", .ytFeed(.watchLater))
-            row("Liked videos", "hand.thumbsup", .ytFeed(.liked))
-            Button("Sign out of YouTube", role: .destructive) { yt.signOut() }
-                .listRowBackground(Theme.bg)
+            .padding(.bottom, 20)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle("Library")
+        .background(RT.bg)
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable {
+            await history.run()
+            await later.run()
+            await liked.run()
+        }
         .task { _ = await yt.loadAccount() }
+        .task { if history.value == nil { await history.run() } }
+        .task { if later.value == nil { await later.run() } }
+        .task { if liked.value == nil { await liked.run() } }
     }
 
-    private func row(_ title: String, _ icon: String, _ route: Route) -> some View {
-        NavigationLink(value: route) {
-            Label(title, systemImage: icon).foregroundStyle(Theme.text)
+    private var profile: some View {
+        HStack(spacing: 12) {
+            RTAvatar(url: yt.account?.avatar, name: yt.account?.name ?? "", size: 56)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(yt.account?.name ?? "YouTube")
+                    .font(RT.font(18, .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                let handle = yt.account?.handle ?? ""
+                if let id = yt.account?.channelId {
+                    NavigationLink(value: Route.ytChannel(id)) {
+                        Text((handle.isEmpty ? "" : handle + " • ") + "View channel ›")
+                            .font(RT.font(12))
+                            .foregroundStyle(RT.grey)
+                    }
+                    .buttonStyle(.plain)
+                } else if !handle.isEmpty {
+                    Text(handle).font(RT.font(12)).foregroundStyle(RT.grey)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .tint(.ytRed)
-        .listRowBackground(Theme.bg)
+    }
+
+    private func section(_ title: String, _ route: Route?) -> some View {
+        HStack {
+            Text(title).font(RT.font(16, .bold)).foregroundStyle(.white)
+            Spacer()
+            if let route {
+                NavigationLink(value: route) {
+                    Text("View all").font(RT.font(12, .medium)).foregroundStyle(RT.grey)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, RT.margin)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private var historyRow: some View {
+        if let list = history.value {
+            if list.isEmpty {
+                Text("Videos you watch show up here.")
+                    .font(RT.font(13))
+                    .foregroundStyle(RT.grey)
+                    .padding(.horizontal, RT.margin)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 10) {
+                        let shown = Array(list.prefix(15))
+                        ForEach(shown) { RTSmallTile(video: $0, list: shown) }
+                    }
+                    .padding(.horizontal, RT.margin)
+                }
+            }
+        } else if let e = history.error {
+            Text(e).font(RT.font(13)).foregroundStyle(RT.grey).padding(.horizontal, RT.margin)
+        } else {
+            ProgressView().tint(.white).frame(maxWidth: .infinity).frame(height: 90)
+        }
+    }
+
+    private func playlistTile(_ title: String, _ feed: YTFeed, _ videos: [YTVideo]?, _ color: Color) -> some View {
+        NavigationLink(value: Route.ytFeed(feed)) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack(alignment: .top) {
+                    // A second edge behind it, so it reads as a playlist.
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(white: 0.25))
+                        .padding(.horizontal, 12)
+                        .frame(height: 12)
+                        .offset(y: -5)
+                    RT.card
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .overlay {
+                            AsyncImage(url: videos?.first?.thumbnail) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: feed == .liked ? "hand.thumbsup.fill" : "clock.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 26, height: 18)
+                                .background(.black.opacity(0.6), in: Capsule())
+                                .padding(6)
+                        }
+                }
+                Text(title).font(RT.font(12, .semibold)).foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row<Icon: View>(_ title: String, _ subtitle: String?, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: 14) {
+            icon().frame(width: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(RT.font(15, .semibold)).foregroundStyle(.white)
+                if let subtitle { Text(subtitle).font(RT.font(11)).foregroundStyle(RT.grey) }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(RT.grey)
+        }
+        .padding(.horizontal, RT.margin)
+        .frame(height: 48)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Drift's four green bars (the way back to music).
+private struct DriftBarsIcon: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 2.4) {
+            ForEach([(14.0, 0.0), (9, 1), (18, -1), (11, 1)], id: \.0) { h, dy in
+                Capsule().fill(Color(red: 0.12, green: 0.84, blue: 0.38)).frame(width: 3.6, height: h).offset(y: dy)
+            }
+        }
+        .frame(height: 22)
     }
 }
 
@@ -436,23 +678,23 @@ struct YTChannelView: View {
         _load = State(initialValue: YTLoad { try await YTViewer.shared.channel(id) })
     }
     var body: some View {
-        VideoListView(title: load.value?.0.name ?? "", videos: load.value?.1, error: load.error, empty: "No videos.", reload: load.run) {
+        RTVideoList(videos: load.value?.1, error: load.error, empty: "No videos.", reload: load.run) {
             if let c = load.value?.0 {
-                HStack(spacing: 14) {
-                    Round(url: c.avatar, size: 60)
-                    Text(c.name).font(.system(size: 20, weight: .heavy)).lineLimit(2)
+                HStack(spacing: 12) {
+                    RTAvatar(url: c.avatar, name: c.name, size: 56)
+                    Text(c.name).font(RT.font(18, .bold)).foregroundStyle(.white).lineLimit(2)
                     Spacer()
                     if YTViewer.shared.account?.channelId == id {
-                        Text("Your channel").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                        Text("Your channel").font(RT.font(12)).foregroundStyle(RT.grey)
                     } else {
                         SubscribeButton(channelId: id, subscribed: subscribed ?? false) { subscribed = $0 }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding(.horizontal, RT.margin)
+                .padding(.vertical, 16)
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .rtPageBar(load.value?.0.name ?? "")
         .task { if load.value == nil { await load.run() } }
     }
 }
@@ -471,11 +713,11 @@ private struct SubscribeButton: View {
             }
         } label: {
             Text(subscribed ? "Subscribed" : "Subscribe")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(subscribed ? Theme.text : Color.black)
+                .font(RT.font(13, .semibold))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 16)
-                .frame(height: 34)
-                .background(subscribed ? Theme.surface2 : Theme.text, in: Capsule())
+                .frame(height: 32)
+                .background(subscribed ? RT.button : RT.red, in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(busy || channelId.isEmpty)
@@ -491,6 +733,9 @@ struct YTWatchView: View {
     @State private var more = false
     @State private var fullScreen = false
     @State private var notice: String?
+    @State private var showComments = false
+    @State private var firstComment: YTComment?
+    @State private var rating: Int = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.stackName) private var stack
     private var player: Player { .shared }
@@ -509,87 +754,60 @@ struct YTWatchView: View {
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(details?.title ?? t?.title ?? "").font(.system(size: 18, weight: .heavy))
-                    if t != nil, !player.qualityLabel.isEmpty {
-                        // How it's playing (one stream with the picture, or the sound with the picture beside it).
-                        Text(player.webActive ? "Playing in YouTube's player" : player.showsPicture ? "Playing as one stream" : "Playing: \(player.qualityLabel) + separate picture")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.muted)
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(details?.title ?? t?.title ?? "")
+                        .font(RT.font(18, .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(more ? nil : 2)
+                        .padding(.top, 12)
                     if let d = details {
-                        Button { more.toggle() } label: {
-                            Text([d.views, d.published].filter { !$0.isEmpty }.joined(separator: " · ") + (d.description.isEmpty ? "" : (more ? "  · less" : "  · more")))
-                                .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                        }
-                        .buttonStyle(.plain)
-                        if more { Text(d.description).font(.system(size: 13)).foregroundStyle(Theme.text2).textSelection(.enabled) }
-                        HStack(spacing: 10) {
-                            NavigationLink(value: Route.ytChannel(d.channel.id)) {
-                                HStack(spacing: 10) {
-                                    Round(url: d.channel.avatar, size: 36)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(d.channel.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                                        Text(d.subscribers).font(.system(size: 12)).foregroundStyle(Theme.muted)
-                                    }
-                                }
+                        stats(d).padding(.top, 8)
+                        if more {
+                            if t != nil, !player.qualityLabel.isEmpty {
+                                Text(player.webActive ? "Playing in YouTube's player" : player.showsPicture ? "Playing as one stream" : "Playing: \(player.qualityLabel) + separate picture")
+                                    .font(RT.font(11))
+                                    .foregroundStyle(RT.grey)
+                                    .padding(.top, 8)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(d.channel.id.isEmpty)
-                            Spacer()
-                            if YTViewer.shared.account?.channelId != d.channel.id {
-                                SubscribeButton(channelId: d.channel.id, subscribed: subscribed ?? d.subscribed) { subscribed = $0 }
+                            if !d.description.isEmpty {
+                                Text(d.description)
+                                    .font(RT.font(13))
+                                    .foregroundStyle(Color(white: 0.85))
+                                    .textSelection(.enabled)
+                                    .padding(.top, 8)
                             }
                         }
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            action("Like", "hand.thumbsup") { try await YTViewer.shared.like(id); return "Liked" }
-                            action("Watch later", "clock") { try await YTViewer.shared.watchLater(id); return "Saved to Watch later" }
-                            if let t {
-                                chip("Download", "arrow.down.circle") { DownloadManager.shared.download(t); notice = "Downloading" }
-                                if SocialStore.shared.me != nil { chip("Send", "paperplane") { UIState.shared.sendTrack = t } }
-                            }
-                            Button { settings.skipSponsors.toggle() } label: {
-                                HStack(spacing: 6) {
-                                    Circle().fill(settings.skipSponsors ? Color(red: 0, green: 0.83, blue: 0) : Theme.muted).frame(width: 10, height: 10)
-                                    Text("SponsorBlock \(settings.skipSponsors ? "on" : "off")").font(.system(size: 13, weight: .semibold))
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(height: 36)
-                                .background(settings.skipSponsors ? Color(red: 0, green: 0.83, blue: 0).opacity(0.22) : Theme.surface2, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    YTCommentsSection(videoId: id, start: details?.commentsToken, loaded: details != nil)
-                    Text("Up next").font(.system(size: 16, weight: .heavy)).padding(.top, 6)
-                    ForEach(details?.related.prefix(20).map { $0 } ?? []) { v in
-                        Button {
-                            playVideo(v, after: Array((details?.related ?? []).drop { $0.id != v.id }.dropFirst()))
-                        } label: { SmallVideoRow(video: v) }
-                        .buttonStyle(.plain)
+                        channelRow(d, t).padding(.top, 14)
+                        commentsCard(d).padding(.top, 16)
                     }
                 }
-                .padding(14)
-                .padding(.bottom, 80)
+                .padding(.horizontal, RT.margin)
+                LazyVStack(spacing: 0) {
+                    let related = Array((details?.related ?? []).prefix(20))
+                    ForEach(related) { RTVideoCard(video: $0, list: related) }
+                }
+                .padding(.top, 24)
             }
+            .background(RT.bg)
         }
-        .background(Theme.bg)
-        .navigationBarTitleDisplayMode(.inline)
+        .background(RT.bg)
+        .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .bottom) {
             if let notice {
                 Text(notice)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(RT.font(14, .semibold))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.black.opacity(0.85), in: Capsule())
                     .foregroundStyle(.white)
-                    .padding(.bottom, 100)
+                    .padding(.bottom, 40)
                     .task {
                         try? await Task.sleep(for: .seconds(2))
                         self.notice = nil
                     }
             }
+        }
+        .sheet(isPresented: $showComments) {
+            YTCommentsSheet(videoId: id, start: details?.commentsToken, count: details?.commentCount ?? "")
         }
         .fullScreenCover(isPresented: $fullScreen) {
             if let t = player.current { YTFullScreen(track: t) }
@@ -604,6 +822,9 @@ struct YTWatchView: View {
         }
         .task(id: id) {
             details = try? await YTViewer.shared.video(id)
+            if let token = details?.commentsToken {
+                Task { firstComment = try? await YTViewer.shared.comments(token).comments.first }
+            }
             // Opened some other way while something else plays: start this one (even if its details didn't load).
             guard player.current?.id != id else { return }
             let d = details
@@ -614,23 +835,167 @@ struct YTWatchView: View {
         }
     }
 
-    private func action(_ label: String, _ icon: String, _ run: @escaping () async throws -> String) -> some View {
-        chip(label, icon) {
-            Task {
-                do { notice = try await run() } catch { notice = error.localizedDescription }
+    /// "Channel • 1.2M views • 3 days ago  more": tap for the description.
+    private func stats(_ d: YTVideoDetails) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { more.toggle() } } label: {
+            (Text([d.channel.name, d.views, d.published].filter { !$0.isEmpty }.joined(separator: " • "))
+                .foregroundColor(RT.grey)
+             + Text(more ? "  less" : "  more").font(RT.font(12, .semibold)).foregroundColor(.white))
+                .font(RT.font(12))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The channel's picture and Subscribe on the left; like/dislike, share and more on the right.
+    private func channelRow(_ d: YTVideoDetails, _ t: Track?) -> some View {
+        HStack(spacing: 8) {
+            NavigationLink(value: Route.ytChannel(d.channel.id)) {
+                RTAvatar(url: d.channel.avatar, name: d.channel.name, size: 32)
+            }
+            .buttonStyle(.plain)
+            .disabled(d.channel.id.isEmpty)
+            .accessibilityLabel(d.channel.name)
+            if YTViewer.shared.account?.channelId != d.channel.id {
+                SubscribeButton(channelId: d.channel.id, subscribed: subscribed ?? d.subscribed) { subscribed = $0 }
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 0) {
+                Button { rate(1) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            .font(.system(size: 15, weight: .semibold))
+                        if !d.likes.isEmpty { Text(d.likes).font(RT.font(12, .semibold)) }
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, 10)
+                    .frame(height: 32)
+                }
+                .accessibilityLabel("Like")
+                Rectangle().fill(Color(white: 0.3)).frame(width: 1, height: 18)
+                Button { rate(-1) } label: {
+                    Image(systemName: rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                        .font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 11)
+                        .frame(height: 32)
+                }
+                .accessibilityLabel("Dislike")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .background(RT.button, in: Capsule())
+            ShareLink(item: URL(string: "https://www.youtube.com/watch?v=\(id)")!) {
+                roundIcon("arrowshape.turn.up.right")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Share")
+            Menu {
+                Button { act({ try await YTViewer.shared.watchLater(id) }, "Saved to Watch later") } label: {
+                    Label("Save to Watch later", systemImage: "clock")
+                }
+                if let t {
+                    Button { DownloadManager.shared.download(t); notice = "Downloading" } label: {
+                        Label("Download", systemImage: "arrow.down.circle")
+                    }
+                    if SocialStore.shared.me != nil {
+                        Button { UIState.shared.sendTrack = t } label: { Label("Send to a friend", systemImage: "paperplane") }
+                    }
+                }
+                Button { settings.skipSponsors.toggle() } label: {
+                    Label(settings.skipSponsors ? "SponsorBlock: on" : "SponsorBlock: off",
+                          systemImage: settings.skipSponsors ? "checkmark.shield.fill" : "shield.slash")
+                }
+            } label: {
+                roundIcon("ellipsis")
+            }
+            .accessibilityLabel("More")
+        }
+    }
+
+    private func roundIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(RT.button, in: Circle())
+    }
+
+    /// "Comments 1.2K" and the first one; tap to read them all.
+    private func commentsCard(_ d: YTVideoDetails) -> some View {
+        Button { showComments = true } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("Comments").font(RT.font(14, .bold)).foregroundStyle(.white)
+                    Text(d.commentCount).font(RT.font(12)).foregroundStyle(RT.grey)
+                    Spacer()
+                }
+                if let c = firstComment {
+                    HStack(spacing: 8) {
+                        RTAvatar(url: c.authorAvatar, name: c.author, size: 20)
+                        Text(c.text)
+                            .font(RT.font(12))
+                            .foregroundStyle(Color(white: 0.87))
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text(d.commentsToken == nil ? "Comments are off for this video." : "Tap to read the comments.")
+                        .font(RT.font(12))
+                        .foregroundStyle(RT.grey)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RT.card, in: RoundedRectangle(cornerRadius: RT.corner, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(d.commentsToken == nil)
+    }
+
+    private func rate(_ r: Int) {
+        let was = rating
+        rating = rating == r ? 0 : r
+        Task {
+            do {
+                if rating == 1 { try await YTViewer.shared.like(id); notice = "Liked" }
+                else if rating == -1 { try await YTViewer.shared.dislike(id); notice = "Disliked" }
+            } catch {
+                rating = was
+                notice = error.localizedDescription
             }
         }
     }
 
-    private func chip(_ label: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Label(label, systemImage: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(Theme.surface2, in: Capsule())
+    private func act(_ run: @escaping () async throws -> Void, _ done: String) {
+        Task {
+            do { try await run(); notice = done } catch { notice = error.localizedDescription }
         }
-        .buttonStyle(.plain)
+    }
+}
+
+/// All the comments, in a sheet over the video.
+private struct YTCommentsSheet: View {
+    let videoId: String
+    let start: String?
+    let count: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                YTCommentsSection(videoId: videoId, start: start, loaded: true)
+                    .padding(RT.margin)
+            }
+            .background(RT.bg)
+            .navigationTitle(count.isEmpty ? "Comments" : "Comments · \(count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(RT.bg, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.tint(.white) } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(RT.bg)
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -675,45 +1040,55 @@ private struct YTPlayerView: View {
                 jumpBubble(right: s.right, seconds: s.total, size: size)
             }
             if controls {
-                Color.black.opacity(0.25).allowsHitTesting(false)
-                HStack(spacing: fullScreen ? 64 : 32) {
-                    roundButton("gobackward.10", fullScreen ? 54 : 44) { jump(-10) }
-                        .accessibilityLabel("Back 10 seconds")
-                    roundButton(player.isPlaying ? "pause.fill" : "play.fill", fullScreen ? 68 : 58) {
+                Color.black.opacity(0.5).allowsHitTesting(false)
+                // Previous, play/pause, next (double-tap a side still jumps 10 s).
+                HStack(spacing: fullScreen ? 96 : 64) {
+                    iconButton("backward.end.fill", fullScreen ? 28 : 24) { player.skipToPrevious(); poke += 1 }
+                        .accessibilityLabel("Previous")
+                    iconButton(player.isPlaying ? "pause.fill" : "play.fill", fullScreen ? 46 : 40) {
                         player.togglePlay()
                         poke += 1
                     }
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-                    roundButton("goforward.10", fullScreen ? 54 : 44) { jump(10) }
-                        .accessibilityLabel("Ahead 10 seconds")
+                    iconButton("forward.end.fill", fullScreen ? 28 : 24) { player.next(); poke += 1 }
+                        .accessibilityLabel("Next")
                 }
                 VStack(spacing: 0) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 18) {
+                        iconButton(fullScreen ? "xmark" : "chevron.down", 20) {
+                            if let onClose { onClose() } else { onSwipeDown() }
+                        }
+                        .accessibilityLabel(fullScreen ? "Close full screen" : "Minimise")
                         Spacer()
+                        RTAirPlayButton()
+                            .frame(width: 30, height: 30)
+                            .accessibilityLabel("AirPlay")
+                        if !fullScreen {
+                            iconButton("pip", 19) { onSwipeDown() }
+                                .accessibilityLabel("Picture in picture")
+                        }
                         VideoQualityMenu(track: track)
                             .simultaneousGesture(TapGesture().onEnded { poke += 1 })
-                        if let onClose {
-                            roundButton("xmark", 40) { onClose() }
-                                .accessibilityLabel("Close full screen")
-                        } else {
-                            roundButton("arrow.up.left.and.arrow.down.right", 34) { onFullScreen() }
-                                .accessibilityLabel("Full screen")
-                        }
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, fullScreen ? 20 : 8)
+                    .padding(.horizontal, fullScreen ? 28 : 14)
                     .padding(.top, fullScreen ? 16 : 8)
                     Spacer()
                     HStack {
-                        Text("\(timeText(drag ?? player.currentTime)) / \(timeText(player.duration))")
-                            .font(.system(size: fullScreen ? 14 : 12, weight: .semibold).monospacedDigit())
+                        (Text(timeText(drag ?? player.currentTime)).font(RT.font(fullScreen ? 15 : 13, .semibold))
+                         + Text(" / \(timeText(player.duration))").font(RT.font(fullScreen ? 15 : 13)).foregroundColor(Color(white: 0.8)))
+                            .monospacedDigit()
                             .foregroundStyle(.white)
                         Spacer()
+                        iconButton(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", 17) {
+                            if let onClose { onClose() } else { onFullScreen() }
+                        }
+                        .accessibilityLabel(fullScreen ? "Exit full screen" : "Full screen")
                     }
+                    .padding(.horizontal, fullScreen ? 28 : 14)
                     timeline(thin: false)
+                        .padding(.horizontal, fullScreen ? 28 : 16)
+                        .padding(.bottom, fullScreen ? 14 : 6)
                 }
-                .padding(.horizontal, fullScreen ? 28 : 12)
-                .padding(.bottom, fullScreen ? 14 : 4)
                 .transition(.opacity)
             } else {
                 VStack { Spacer(); timeline(thin: true) }
@@ -793,13 +1168,14 @@ private struct YTPlayerView: View {
         .transition(.opacity)
     }
 
-    private func roundButton(_ icon: String, _ size: CGFloat, _ run: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, _ size: CGFloat, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Image(systemName: icon)
-                .font(.system(size: size * 0.42, weight: .semibold))
+                .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: size, height: size)
-                .background(.black.opacity(0.45), in: Circle())
+                .shadow(color: .black.opacity(0.35), radius: 4)
+                .frame(minWidth: 36, minHeight: 36)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -821,10 +1197,10 @@ private struct YTPlayerView: View {
             let w = geo.size.width
             let d = max(player.duration, 1)
             let fraction = min(1, max(0, (drag ?? player.currentTime) / d))
-            let h: CGFloat = thin ? 3 : 4
+            let h: CGFloat = 3
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.3)).frame(height: h)
-                Capsule().fill(Color.ytRed).frame(width: w * fraction, height: h)
+                Capsule().fill(RT.red).frame(width: w * fraction, height: h)
                 if AppSettings.shared.skipSponsors {
                     ForEach(Array(player.shownSegments.enumerated()), id: \.offset) { _, s in
                         Rectangle()
@@ -834,7 +1210,7 @@ private struct YTPlayerView: View {
                     }
                 }
                 if !thin {
-                    Circle().fill(Color.ytRed).frame(width: 13, height: 13).offset(x: w * fraction - 6.5)
+                    Circle().fill(RT.red).frame(width: 13, height: 13).offset(x: w * fraction - 6.5)
                 }
             }
             .frame(height: geo.size.height)
@@ -872,7 +1248,6 @@ private struct YTCommentsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text("Comments").font(.system(size: 16, weight: .heavy)).padding(.trailing, 4)
                 sortChip("Top", !newest) { newest = false }
                 if newestToken != nil { sortChip("Newest", newest) { newest = true } }
             }
@@ -905,11 +1280,11 @@ private struct YTCommentsSection: View {
     private func sortChip(_ label: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(on ? Color.black : Theme.text)
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(on ? Theme.text : Theme.surface2, in: RoundedRectangle(cornerRadius: 8))
+                .font(RT.font(12, .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+                .background(on ? RT.red : RT.button, in: Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -957,30 +1332,76 @@ private struct YTCommentsSection: View {
 
 private struct CommentRow: View {
     let comment: YTComment
+    var isReply = false
+    @State private var replies: [YTComment]?
+    @State private var more: String?
+    @State private var open = false
+    @State private var loading = false
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Round(url: comment.authorAvatar, size: 34)
+            RTAvatar(url: comment.authorAvatar, name: comment.author, size: isReply ? 24 : 32)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    if comment.pinned { Text("Pinned").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted) }
+                    if comment.pinned { Text("Pinned").font(RT.font(11, .bold)).foregroundStyle(RT.grey) }
                     Text(comment.author)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(RT.font(12, .bold))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, comment.byCreator ? 6 : 0)
-                        .background(comment.byCreator ? Theme.surface2 : .clear, in: Capsule())
-                    Text(comment.published).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        .background(comment.byCreator ? RT.button : .clear, in: Capsule())
+                    Text(comment.published).font(RT.font(11)).foregroundStyle(RT.grey)
                 }
-                Text(comment.text).font(.system(size: 14)).textSelection(.enabled)
-                HStack(spacing: 6) {
+                Text(comment.text).font(RT.font(14)).foregroundStyle(.white).textSelection(.enabled)
+                HStack(spacing: 5) {
                     Image(systemName: "hand.thumbsup").font(.system(size: 11))
-                    Text(comment.likes).font(.system(size: 11))
-                    if comment.replies > 0 { Text(comment.replies == 1 ? "1 reply" : "\(comment.replies) replies").font(.system(size: 11)) }
+                    Text(comment.likes).font(RT.font(11))
                 }
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(RT.grey)
+                if !isReply, comment.replies > 0, comment.repliesToken != nil {
+                    Button { toggle() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold))
+                            Text(open ? "Hide replies" : comment.replies == 1 ? "1 reply" : "\(comment.replies) replies")
+                                .font(RT.font(13, .semibold))
+                        }
+                        .foregroundStyle(RT.red)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if open {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let replies {
+                            ForEach(replies) { CommentRow(comment: $0, isReply: true) }
+                        }
+                        if loading {
+                            ProgressView().tint(.white)
+                        } else if let more {
+                            Button { Task { await load(more) } } label: {
+                                Text("More replies").font(RT.font(13, .semibold)).foregroundStyle(RT.red)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
             }
         }
     }
-}
 
+    private func toggle() {
+        withAnimation(.easeOut(duration: 0.2)) { open.toggle() }
+        if open, replies == nil, let token = comment.repliesToken { Task { await load(token) } }
+    }
+
+    private func load(_ token: String) async {
+        loading = true
+        defer { loading = false }
+        guard let page = try? await YTViewer.shared.comments(token) else { return }
+        replies = (replies ?? []) + page.comments
+        more = page.more
+    }
+}
 
 // MARK: The floating video
 

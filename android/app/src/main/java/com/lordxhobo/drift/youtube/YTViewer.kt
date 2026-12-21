@@ -34,6 +34,8 @@ data class YTVideo(
     val views: String,
     val published: String,
     val live: Boolean,
+    /** The channel's picture, when YouTube sends it with the video. */
+    val channelAvatar: String? = null,
 )
 data class YTVideoDetails(
     val id: String,
@@ -47,6 +49,10 @@ data class YTVideoDetails(
     val related: List<YTVideo>,
     /** Where the comments start (and how to post one). */
     val commentsToken: String?,
+    /** "12K", as YouTube shows it (empty when hidden). */
+    val likes: String = "",
+    /** How many comments, as YouTube shows it ("1.2K"). */
+    val commentCount: String = "",
 )
 data class YTComment(
     val id: String,
@@ -59,6 +65,8 @@ data class YTComment(
     val replies: Int,
     val pinned: Boolean,
     val byCreator: Boolean,
+    /** Where its replies start (null when it has none, or for a reply). */
+    val repliesToken: String? = null,
 )
 data class YTCommentsPage(val comments: List<YTComment>, val more: String?, val newest: String?, val postParams: String?)
 
@@ -77,6 +85,15 @@ object YTViewer {
     /** Music, or the YouTube viewer. */
     var on by mutableStateOf(false)
         private set
+    /** Channel pictures seen so far, by channel id (for videos that come without one). */
+    val avatars = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    /** A channel's picture, from the video or from what's been seen. */
+    fun avatarFor(v: YTVideo): String? = v.channelAvatar ?: v.channelId?.let { avatars[it] }
+
+    private fun remember(list: List<YTVideo>) {
+        for (v in list) { val id = v.channelId; val a = v.channelAvatar; if (id != null && a != null) avatars[id] = a }
+    }
 
     /** What the sign-in page and requests say they are (Google refuses sign-in in apps' web views). */
     const val SIGNIN_UA = "Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0"
@@ -206,10 +223,10 @@ object YTViewer {
     // MARK: Feeds
 
     enum class Feed(val browseId: String, val title: String) {
-        SUBSCRIPTIONS("FEsubscriptions", "Home"), HISTORY("FEhistory", "History"), WATCH_LATER("VLWL", "Watch later"), LIKED("VLLL", "Liked videos")
+        HOME("FEwhat_to_watch", "Home"), SUBSCRIPTIONS("FEsubscriptions", "Subscriptions"), HISTORY("FEhistory", "History"), WATCH_LATER("VLWL", "Watch later"), LIKED("VLLL", "Liked videos")
     }
 
-    suspend fun feed(f: Feed): List<YTVideo> = videos(post("browse", mapOf("browseId" to f.browseId)))
+    suspend fun feed(f: Feed): List<YTVideo> = videos(post("browse", mapOf("browseId" to f.browseId))).also { remember(it) }
 
     suspend fun channels(): List<YTChannel> {
         val data = post("guide")
@@ -230,10 +247,22 @@ object YTViewer {
             }
         }
         walk(find(data, "guideSubscriptionsSectionRenderer"))
+        for (c in out) c.avatar?.let { avatars[c.id] = it }
         return out
     }
 
-    suspend fun search(q: String): List<YTVideo> = videos(post("search", mapOf("query" to q, "params" to "EgIQAQ%3D%3D")))
+    suspend fun search(q: String): List<YTVideo> = videos(post("search", mapOf("query" to q, "params" to "EgIQAQ%3D%3D"))).also { remember(it) }
+
+    /** What people search for that starts like this (YouTube's own suggestions). */
+    suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=" + java.net.URLEncoder.encode(q, "UTF-8")
+            HttpDownloader.shared.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                val json = kotlinx.serialization.json.Json.parseToJsonElement(r.body?.string().orEmpty()) as JsonArray
+                (json.getOrNull(1) as? JsonArray).orEmpty().mapNotNull { str(it) }
+            }
+        }.getOrDefault(emptyList())
+    }
 
     suspend fun channel(id: String): Pair<YTChannel, List<YTVideo>> {
         val data = post("browse", mapOf("browseId" to id, "params" to "EgZ2aWRlb3PyBgQKAjoA"))
@@ -241,7 +270,9 @@ object YTViewer {
         val header = find(data, "pageHeaderViewModel") ?: find(data, "c4TabbedHeaderRenderer")
         val name = str(get(meta, "title")) ?: text(get(header, "title"))
         val list = videos(data).map { it.copy(channel = it.channel.ifEmpty { name }, channelId = it.channelId ?: id) }
-        return YTChannel(id, name, lastThumb(get(meta, "avatar")) ?: lastThumb(find(header, "avatar"))) to list
+        val channel = YTChannel(id, name, lastThumb(get(meta, "avatar")) ?: lastThumb(find(header, "avatar")))
+        channel.avatar?.let { avatars[id] = it }
+        return channel to list
     }
 
     suspend fun video(id: String): YTVideoDetails {
@@ -250,6 +281,12 @@ object YTViewer {
         val secondary = find(data, "videoSecondaryInfoRenderer")
         val owner = find(secondary, "videoOwnerRenderer")
         val subscribe = find(secondary, "subscribeButtonRenderer")
+        val likeButton = find(find(data, "segmentedLikeDislikeButtonViewModel"), "likeButtonViewModel")
+        val likes = str(get(find(likeButton, "buttonViewModel"), "title")).orEmpty()
+        val related = videos(find(data, "secondaryResults")).filter { it.id != id && !it.live }
+        remember(related)
+        val ownerId = str(get(get(get(owner, "navigationEndpoint"), "browseEndpoint"), "browseId")).orEmpty()
+        if (ownerId.isNotEmpty()) lastThumb(get(owner, "thumbnail"))?.let { avatars[ownerId] = it }
         return YTVideoDetails(
             id = id,
             title = text(get(primary, "title")),
@@ -259,8 +296,10 @@ object YTViewer {
             channel = YTChannel(str(get(get(get(owner, "navigationEndpoint"), "browseEndpoint"), "browseId")) ?: "", text(get(owner, "title")), lastThumb(get(owner, "thumbnail"))),
             subscribers = text(get(owner, "subscriberCountText")),
             subscribed = (get(subscribe, "subscribed") as? JsonPrimitive)?.contentOrNull == "true",
-            related = videos(find(data, "secondaryResults")).filter { it.id != id && !it.live },
+            related = related,
             commentsToken = commentsStart(data),
+            likes = if (likes.any { it.isDigit() }) likes else "",
+            commentCount = text(find(find(data, "commentsEntryPointHeaderRenderer"), "commentCount")),
         )
     }
 
@@ -273,6 +312,10 @@ object YTViewer {
 
     suspend fun like(videoId: String) {
         post("like/like", mapOf("target" to mapOf("videoId" to videoId)))
+    }
+
+    suspend fun dislike(videoId: String) {
+        post("like/dislike", mapOf("target" to mapOf("videoId" to videoId)))
     }
 
     suspend fun watchLater(videoId: String) {
@@ -324,7 +367,17 @@ object YTViewer {
                         val view = get(get(thread, "commentViewModel"), "commentViewModel")
                         val key = str(get(view, "commentKey"))
                         val p = payloads[key]
-                        if (p != null) out.add(commentFrom(p, pinned = get(view, "pinnedText") != null))
+                        if (p != null) {
+                            val replies = str(get(find(get(thread, "replies"), "continuationCommand"), "token"))
+                            out.add(commentFrom(p, pinned = get(view, "pinnedText") != null).copy(repliesToken = replies))
+                        }
+                        return
+                    }
+                    // A page of replies: the comments come on their own, without threads.
+                    val single = n["commentViewModel"] as? JsonObject
+                    val singleKey = str(single?.get("commentKey"))
+                    if (single != null && singleKey != null) {
+                        payloads[singleKey]?.let { out.add(commentFrom(it, pinned = false)) }
                         return
                     }
                     val cont = n["continuationItemRenderer"] as? JsonObject
@@ -432,6 +485,7 @@ object YTViewer {
                 views = parts.getOrNull(1)?.getOrNull(0) ?: "",
                 published = parts.getOrNull(1)?.getOrNull(1) ?: "",
                 live = badges.any { it.contains("live", ignoreCase = true) },
+                channelAvatar = lastThumb(find(get(meta, "image"), "avatarViewModel")),
             )
         }
         val id = str(v["videoId"]) ?: return null
@@ -447,6 +501,7 @@ object YTViewer {
             views = text(v["shortViewCountText"]).ifEmpty { text(v["viewCountText"]) },
             published = text(v["publishedTimeText"]),
             live = (str(find(v["thumbnailOverlays"], "style")) ?: "").contains("LIVE"),
+            channelAvatar = lastThumb(find(v["channelThumbnailSupportedRenderers"], "thumbnail")) ?: lastThumb(v["channelThumbnail"]),
         )
     }
 

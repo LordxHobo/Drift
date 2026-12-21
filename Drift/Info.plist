@@ -39,6 +39,14 @@
 		<key>NSAllowsArbitraryLoadsForMedia</key>
 		<true/>
 	</dict>
+	<!-- The YouTube side's lettering (Saira, SIL Open Font License). -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Saira-Regular.ttf</string>
+		<string>Saira-Medium.ttf</string>
+		<string>Saira-SemiBold.ttf</string>
+		<string>Saira-Bold.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
