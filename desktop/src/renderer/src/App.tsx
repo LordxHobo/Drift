@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { JSX } from 'react'
 import { back, forward, fullPlayerStore, go, navStore, platformStore, settingsStore, useRoute, useStore } from './state'
 import type { Route } from './state'
-import { next, previous, toggle } from './player'
+import { next, playerStore, positionStore, previous, seek, toggle } from './player'
 import { accents, musicRed } from './util'
 import { ContextMenu, DialogHost, Toast } from './ui'
 import {
@@ -113,6 +113,19 @@ function useShortcuts(): void {
         e.preventDefault()
         if (useRouteName() !== 'search') go({ name: 'search' })
         window.setTimeout(() => window.dispatchEvent(new Event('drift:focus-search')), 30)
+      } else if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        !mod && !e.altKey && !typing &&
+        // Sliders, menus, lists and dialogs keep their own arrow keys.
+        !target.closest('[role="slider"], [role="menu"], [role="listbox"], [role="dialog"], select') &&
+        playerStore.get().current
+      ) {
+        // Left/right seek 5 seconds, 10 with Shift.
+        e.preventDefault()
+        const step = (e.shiftKey ? 10 : 5) * (e.key === 'ArrowLeft' ? -1 : 1)
+        const d = playerStore.get().duration
+        const to = Math.max(0, positionStore.get() + step)
+        seek(d ? Math.min(d - 0.5, to) : to)
       } else if (e.altKey && e.key === 'ArrowLeft') {
         back()
       } else if (e.altKey && e.key === 'ArrowRight') {

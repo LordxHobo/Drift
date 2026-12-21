@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 84,
+      "date": "2026-12-21",
+      "title": "Seek with the arrow keys",
+      "notes": [
+        {
+          "text": "Press Left or Right to jump back or ahead 5 seconds in a song or video, or hold Shift for 10 seconds.",
+          "platforms": ["desktop"]
+        }
+      ]
+    },
+    {
       "id": 83,
       "date": "2026-12-21",
       "title": "A new look for the YouTube side",
