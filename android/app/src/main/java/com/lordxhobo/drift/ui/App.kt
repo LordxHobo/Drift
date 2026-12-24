@@ -51,6 +51,11 @@ import com.lordxhobo.drift.social.Remote
 /** The whole app: the current tab's page, the mini player, the tab bar, and what opens over them. */
 @Composable
 fun DriftRoot() {
+    // In the system's picture in picture: just the video.
+    if (systemPiP) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) { PiPVideo() }
+        return
+    }
     BackHandler(enabled = UiState.showPlayer || Nav.stack.size > 1 || Nav.tab != Nav.homeTab) {
         when {
             UiState.showPlayer && UiState.showLyrics -> UiState.showLyrics = false

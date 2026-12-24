@@ -1063,9 +1063,12 @@ private struct YTPlayerView: View {
                         RTAirPlayButton()
                             .frame(width: 30, height: 30)
                             .accessibilityLabel("AirPlay")
-                        if !fullScreen {
-                            iconButton("pip", 19) { onSwipeDown() }
-                                .accessibilityLabel("Picture in picture")
+                        if VideoPiP.supported {
+                            iconButton(VideoPiP.shared.active ? "pip.exit" : "pip.enter", 19) {
+                                VideoPiP.shared.toggle()
+                                poke += 1
+                            }
+                            .accessibilityLabel(VideoPiP.shared.active ? "Stop picture in picture" : "Picture in picture")
                         }
                         VideoQualityMenu(track: track)
                             .simultaneousGesture(TapGesture().onEnded { poke += 1 })
@@ -1550,19 +1553,21 @@ private struct YTFullScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let portrait = geo.size.height > geo.size.width
+            // The app turns to landscape for it (Orientation); laid out for the long side either way.
             let long = max(geo.size.width, geo.size.height)
             let short = min(geo.size.width, geo.size.height)
             ZStack {
                 Color.black
                 YTPlayerView(track: track, width: min(long, short * 16 / 9), onFullScreen: {},
-                             area: CGSize(width: long, height: short), onClose: { dismiss() })
-                    .rotationEffect(portrait ? .degrees(90) : .zero)
+                             area: CGSize(width: long, height: short), onClose: { Orientation.leaveFullScreen(); dismiss() })
+                    .frame(width: long, height: short)
                     .frame(width: geo.size.width, height: geo.size.height)
             }
         }
         .ignoresSafeArea()
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .onAppear { Orientation.enterFullScreen() }
+        .onDisappear { Orientation.leaveFullScreen() }
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct DriftApp: App {
+    @UIApplicationDelegateAdaptor(DriftAppDelegate.self) private var appDelegate
     init() {
         // Older builds kept everything in Documents (now shown in the Files app): move Drift's own files.
         AppFiles.migrate()

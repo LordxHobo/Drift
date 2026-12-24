@@ -110,6 +110,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        com.lordxhobo.drift.ui.systemPiP = isInPictureInPictureMode
+        // The floating video was closed (not opened back up): the video stops, like YouTube.
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            if (Playback.current?.watch == true) Playback.pause()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         Inbox.onScreen = false

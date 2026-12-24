@@ -995,8 +995,9 @@ private fun YTPlayer(t: Track, fullScreen: Boolean = false, onClose: (() -> Unit
                     if (onClose != null) onClose() else if (Nav.top is Screen.YTWatch) Nav.back()
                 }
                 Spacer(Modifier.weight(1f))
-                if (onClose == null) {
-                    PlainIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", 24.dp) { if (Nav.top is Screen.YTWatch) Nav.back() }
+                val ctx = LocalContext.current
+                if (pipSupported(ctx)) {
+                    PlainIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", 24.dp) { enterSystemPiP(ctx) }
                     Spacer(Modifier.width(14.dp))
                 }
                 VideoQualityButton(t)
@@ -1334,7 +1335,7 @@ fun YTPictureInPicture() {
 
 /** The picture itself (the same player as the watch page, so nothing loads twice). */
 @Composable
-private fun PiPVideo() {
+internal fun PiPVideo() {
     if (com.lordxhobo.drift.playback.YTWeb.active) {
         YTWebVideo()
         return

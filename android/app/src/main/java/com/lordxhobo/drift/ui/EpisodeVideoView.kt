@@ -141,6 +141,26 @@ fun VideoQualityButton(t: Track) {
     }
 }
 
+/** Drift is in the system's picture in picture (only the video shows, floating over other apps). */
+var systemPiP by mutableStateOf(false)
+
+/** This phone can do picture in picture. */
+fun pipSupported(context: Context): Boolean =
+    android.os.Build.VERSION.SDK_INT >= 26 &&
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+/** Into picture in picture: the video floats over other apps and the home screen. */
+fun enterSystemPiP(context: Context) {
+    if (!pipSupported(context) || android.os.Build.VERSION.SDK_INT < 26) return
+    val activity = context.findActivity() ?: return
+    if (videoFullScreen) closeVideoFullScreen(context)
+    runCatching {
+        activity.enterPictureInPictureMode(
+            android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build()
+        )
+    }
+}
+
 /** The episode video is filling the screen. */
 var videoFullScreen by mutableStateOf(false)
 

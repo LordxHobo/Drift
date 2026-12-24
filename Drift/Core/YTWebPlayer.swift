@@ -56,7 +56,7 @@ final class YTWebPlayer {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.allowsPictureInPictureMediaPlayback = false
+        config.allowsPictureInPictureMediaPlayback = true   // Drift's PiP button (VideoPiP)
         config.allowsAirPlayForMediaPlayback = true
         config.websiteDataStore = .default()   // signed in (YTSignInSheet signs in here)
         let content = WKUserContentController()
@@ -189,6 +189,13 @@ final class YTWebPlayer {
         web.load(URLRequest(url: URL(string: "about:blank")!))
     }
 
+    /// Into or out of the system's picture in picture (from Drift's button: it counts as a tap).
+    func togglePictureInPicture() {
+        web.evaluateJavaScript("window.__drift ? __drift.pip() : 'none'") { result, _ in
+            if let r = result as? String, r != "ok" { print("PiP:", r) }
+        }
+    }
+
     private func keepPlaying() {
         guard videoID != nil, playing || buffering else { return }
         for delay in [0.3, 1.0, 2.5] {
@@ -214,6 +221,10 @@ final class YTWebPlayer {
         if (m["k"] as? String) == "fxdead", let id = videoID, (m["v"] as? String) == id {
             processingBroken = true
             load(id, at: m["t"] as? Double ?? time, autoplay: true, music: music, fresh: true)
+            return
+        }
+        if (m["k"] as? String) == "pip" {
+            VideoPiP.shared.webChanged(m["on"] as? Bool ?? false)
             return
         }
         guard (m["k"] as? String) == "state", let id = videoID else { return }
@@ -423,6 +434,32 @@ final class YTWebPlayer {
       else p.cueVideoById({ videoId: vid, startSeconds: start });
       return true;
     } catch (e) { return false }
+  };
+  // Picture in picture: the pause and play buttons on the floating video count (the loop below would
+  // otherwise start it again), and Drift hears when it goes in or out.
+  const watchPiP = (v) => {
+    if (!v || v.__driftPiP) return;
+    v.__driftPiP = true;
+    const inPiP = () => v.webkitPresentationMode === 'picture-in-picture';
+    v.addEventListener('webkitpresentationmodechanged', () => post({ k: 'pip', on: inPiP() }));
+    v.addEventListener('pause', () => { if (inPiP() && !adNow && !v.ended) want = false });
+    v.addEventListener('play', () => { if (inPiP()) want = true });
+  };
+  D.pip = () => {
+    const v = video();
+    if (!v) return 'no video';
+    watchPiP(v);
+    try {
+      v.disablePictureInPicture = false;
+      v.removeAttribute('disablepictureinpicture');
+      if (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) {
+        v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+        return 'ok';
+      }
+      if (document.pictureInPictureElement) { document.exitPictureInPicture(); return 'ok' }
+      if (v.requestPictureInPicture) { v.requestPictureInPicture().catch(() => {}); return 'ok' }
+    } catch (e) { return String(e) }
+    return 'unsupported';
   };
   D.play = () => { want = true; const v = video(); if (v) v.play().catch(() => {}) };
   D.pause = () => { want = false; const v = video(); if (v) v.pause() };

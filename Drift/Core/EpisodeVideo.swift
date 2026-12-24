@@ -37,6 +37,8 @@ final class EpisodeVideo {
         _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                // Floating in picture in picture: it goes on.
+                if VideoPiP.shared.active { return }
                 self?.inBackground = true
                 self?.refreshLayers()
                 self?.stop()
@@ -63,6 +65,11 @@ final class EpisodeVideo {
     func register(_ layer: AVPlayerLayer) {
         layers.add(layer)
         layer.player = shownPlayer
+    }
+
+    /// A layer showing the video on screen now (for picture in picture).
+    var visibleLayer: AVPlayerLayer? {
+        layers.allObjects.first { $0.player != nil && ($0.delegate as? UIView)?.window != nil }
     }
 
     private func refreshLayers() {
@@ -387,13 +394,12 @@ struct EpisodeVideoFullScreen: View {
             ZStack {
                 Color.black.ignoresSafeArea()
                 EpisodeVideoView(track: track, width: width, fullScreen: true)
-                    .rotationEffect(geo.size.height > geo.size.width ? .degrees(90) : .zero)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { controls.toggle() } }
                 if controls {
                     VStack {
                         HStack {
-                            Button { dismiss() } label: {
+                            Button { Orientation.leaveFullScreen(); dismiss() } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 16, weight: .bold))
                                     .frame(width: 44, height: 44)
@@ -418,6 +424,8 @@ struct EpisodeVideoFullScreen: View {
             }
         }
         .ignoresSafeArea()
+        .onAppear { Orientation.enterFullScreen() }
+        .onDisappear { Orientation.leaveFullScreen() }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
     }
