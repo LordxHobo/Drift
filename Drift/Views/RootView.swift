@@ -237,7 +237,8 @@ extension RootView {
     /// The YouTube viewer: the video playing floats over the pages while its watch page isn't on screen
     /// (swiped down, or another page opened over it). Tap it to go back to the video, X to stop it.
     @ViewBuilder var pictureInPicture: some View {
-        if yt.on, let t = player.current, t.watch == true, !ui.watchPages.contains("\(tab)#\(t.id)"), !ui.showPlayer {
+        if yt.on, let t = player.current, t.watch == true, !ui.watchPages.contains("\(tab)#\(t.id)"), !ui.showPlayer,
+           ui.openingVideo != t.id {
             YTPictureInPicture(track: t) { openFromDrawer(.ytWatch(t.id)) }
                 .id(t.id)
                 .transition(.opacity)
@@ -269,10 +270,12 @@ extension RootView {
         guard !watching.isEmpty else { openFromDrawer(.ytWatch(id)); return }
         if watching.contains("\(tab)#\(id)") { return }
         ui.showDrawer = false
+        ui.openingVideo = id
+        // Straight on top of the tab's feed, so swiping down always goes back to it.
         switch tab {
-        case .ytHome: ytHomePath.removeLast(); ytHomePath.append(Route.ytWatch(id))
-        case .ytSubs: ytSubsPath.removeLast(); ytSubsPath.append(Route.ytWatch(id))
-        case .ytLibrary: ytLibraryPath.removeLast(); ytLibraryPath.append(Route.ytWatch(id))
+        case .ytHome: ytHomePath = NavigationPath([Route.ytWatch(id)])
+        case .ytSubs: ytSubsPath = NavigationPath([Route.ytWatch(id)])
+        case .ytLibrary: ytLibraryPath = NavigationPath([Route.ytWatch(id)])
         default: openFromDrawer(.ytWatch(id))
         }
     }

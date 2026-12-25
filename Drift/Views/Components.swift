@@ -59,7 +59,9 @@ extension View {
             case .discography(let title, let ref, let albums, let artist):
                 DiscographyView(title: title, ref: ref, initial: albums, artist: artist)
             case .ytChannel(let id): YTChannelView(id: id)
-            case .ytWatch(let id): YTWatchView(id: id)
+            // A new page for each video (not the last one reused with a new id: that one never counted as
+            // on screen, so the floating player showed over it).
+            case .ytWatch(let id): YTWatchView(id: id).id(id)
             case .ytFeed(let f): YTFeedView(feed: f)
             case .ytSearch: YTSearchView()
             }

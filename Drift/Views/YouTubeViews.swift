@@ -234,7 +234,7 @@ private struct RTVideoList<Header: View>: View {
             }
         }
         .coordinateSpace(name: "rt-list")
-        .onPreferenceChange(RTTopOffset.self) { y in atTop = y > -8 }
+        .modifier(RTTopWatch(atTop: $atTop))
         .refreshable { await reload() }
         .onChange(of: UIState.shared.ytReselectCount) {
             guard let tab, UIState.shared.ytReselectTab == tab else { return }
@@ -251,6 +251,23 @@ private struct RTVideoList<Header: View>: View {
         }
         }
         .background(RT.bg)
+    }
+}
+
+/// Keeps `atTop` true while a video list is scrolled all the way up.
+private struct RTTopWatch: ViewModifier {
+    @Binding var atTop: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < 8
+            } action: { _, top in
+                atTop = top
+            }
+        } else {
+            content.onPreferenceChange(RTTopOffset.self) { y in atTop = y > -8 }
+        }
     }
 }
 
@@ -863,8 +880,15 @@ struct YTWatchView: View {
         .fullScreenCover(isPresented: $fullScreen) {
             if let t = player.current { YTFullScreen(track: t) }
         }
-        .onAppear { UIState.shared.watchPages.insert("\(stack)#\(id)") }
+        .onAppear {
+            UIState.shared.watchPages.insert("\(stack)#\(id)")
+            if UIState.shared.openingVideo == id { UIState.shared.openingVideo = nil }
+        }
         .onDisappear { UIState.shared.watchPages.remove("\(stack)#\(id)") }
+        .onChange(of: id) { old, new in
+            UIState.shared.watchPages.remove("\(stack)#\(old)")
+            UIState.shared.watchPages.insert("\(stack)#\(new)")
+        }
         .onChange(of: player.current?.id) { old, new in
             // This one ended and the next video started (autoplay): follow it, like YouTube.
             guard old == id, let new, new != id, player.current?.watch == true,

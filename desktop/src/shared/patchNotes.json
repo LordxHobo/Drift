@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 89,
+      "date": "2026-12-25",
+      "title": "Watching video after video",
+      "notes": [
+        {
+          "text": "Opening a suggested video from under another video no longer leaves it stuck in the floating player. Swiping down goes back to the feed you came from.",
+          "platforms": ["ios"]
+        },
+        {
+          "text": "Tapping Home or Subscriptions while already at the top refreshes the feed.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 88,
       "date": "2026-12-25",
       "title": "Fixes for the YouTube side",

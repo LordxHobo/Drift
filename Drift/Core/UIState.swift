@@ -13,6 +13,8 @@ final class UIState {
     var sendTrack: Track?
     /// A YouTube video being saved to playlists (the Save sheet).
     var saveVideo: YTSaveTarget?
+    /// A video page about to open (the floating player waits for it instead of flashing up).
+    var openingVideo: String?
     /// The dock's tab was tapped while already on it, at its first page (Home, Subscriptions): scroll up, or
     /// refresh when already at the top.
     var ytReselectTab: AppTab?
