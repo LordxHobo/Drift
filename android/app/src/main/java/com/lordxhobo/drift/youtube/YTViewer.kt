@@ -84,6 +84,7 @@ object YTViewer {
         private set
     /** Music, or the YouTube viewer. */
     var on by mutableStateOf(false)
+        private set
 
     /** The next video starts by itself when one ends (music always goes on down the list). */
     var autoplay by mutableStateOf(true)
@@ -93,7 +94,6 @@ object YTViewer {
         autoplay = value
         if (::prefs.isInitialized) prefs.edit().putBoolean("autoplay", value).apply()
     }
-        private set
     /** Channel pictures seen so far, by channel id (for videos that come without one). */
     val avatars = androidx.compose.runtime.mutableStateMapOf<String, String>()
 

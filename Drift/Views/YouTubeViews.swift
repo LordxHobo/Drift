@@ -186,13 +186,18 @@ private struct RTVideoList<Header: View>: View {
     /// The dock tab whose second tap scrolls this list up (or refreshes it at the top).
     var tab: AppTab? = nil
     @ViewBuilder var header: Header
-    @State private var position = ScrollPosition(edge: .top)
     @State private var atTop = true
     @State private var refreshing = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                // Where the top is (scrolled back to, and watched to know when the list is at the top).
+                Color.clear.frame(height: 0).id("rt-top")
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: RTTopOffset.self, value: g.frame(in: .named("rt-list")).minY)
+                    })
                 header
                 if refreshing {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -227,9 +232,9 @@ private struct RTVideoList<Header: View>: View {
                 }
             }
         }
+        .coordinateSpace(name: "rt-list")
+        .onPreferenceChange(RTTopOffset.self) { y in atTop = y > -8 }
         .refreshable { await reload() }
-        .scrollPosition($position)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { _, top in atTop = top }
         .onChange(of: UIState.shared.ytReselectCount) {
             guard let tab, UIState.shared.ytReselectTab == tab else { return }
             if atTop {
@@ -240,11 +245,18 @@ private struct RTVideoList<Header: View>: View {
                     refreshing = false
                 }
             } else {
-                withAnimation(.easeOut(duration: 0.35)) { position.scrollTo(edge: .top) }
+                withAnimation(.easeOut(duration: 0.35)) { proxy.scrollTo("rt-top", anchor: .top) }
             }
+        }
         }
         .background(RT.bg)
     }
+}
+
+/// How far the top of a video list is from the top of its scroll view.
+private struct RTTopOffset: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 /// Pages opened from the YouTube side keep a plain dark bar with a back button.
