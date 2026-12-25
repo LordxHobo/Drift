@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 90,
+      "date": "2026-12-25",
+      "title": "Videos start smoothly",
+      "notes": [
+        {
+          "text": "Videos no longer restart a second or two after they begin.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 89,
       "date": "2026-12-25",
       "title": "Watching video after video",

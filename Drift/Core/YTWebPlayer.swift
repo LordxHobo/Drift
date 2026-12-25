@@ -447,6 +447,10 @@ final class YTWebPlayer {
     if (VP.requestPictureInPicture) VP.requestPictureInPicture = function () { return Promise.reject(new Error('Drift starts picture in picture')) };
     Object.defineProperty(VP, 'autoPictureInPicture', { get: () => false, set: () => {}, configurable: true });
   } catch (e) {}
+  // Every video is marked "no picture in picture" until Drift's button asks for it, so iOS never switches
+  // one over by itself (turning it back afterwards restarted the video).
+  const lockPiP = (e) => { const v = e.target; if (v && v.tagName === 'VIDEO' && !pipWanted) { try { v.disablePictureInPicture = true } catch (err) {} } };
+  ['loadstart', 'loadedmetadata', 'play', 'playing'].forEach((t) => document.addEventListener(t, lockPiP, true));
   document.addEventListener('webkitpresentationmodechanged', (e) => {
     const v = e.target;
     if (!v || !v.webkitPresentationMode) return;
@@ -457,7 +461,7 @@ final class YTWebPlayer {
     v.__driftPiP = true;
     const inPiP = () => v.webkitPresentationMode === 'picture-in-picture';
     v.addEventListener('webkitpresentationmodechanged', () => {
-      if (!inPiP()) pipWanted = false;
+      if (!inPiP()) { pipWanted = false; try { v.disablePictureInPicture = true } catch (err) {} }
       post({ k: 'pip', on: inPiP() && pipWanted });
     });
     v.addEventListener('pause', () => { if (inPiP() && !adNow && !v.ended) want = false });
