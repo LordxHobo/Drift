@@ -19,7 +19,7 @@ on:
         description: "Mac to build on (pick another if one kind sits in the queue)"
         type: choice
         default: macos-26
-        options: [macos-26, macos-15, macos-latest]
+        options: [macos-26, macos-15, macos-latest, macos-15-intel]
 
 jobs:
   ios:
