@@ -437,11 +437,29 @@ final class YTWebPlayer {
   };
   // Picture in picture: the pause and play buttons on the floating video count (the loop below would
   // otherwise start it again), and Drift hears when it goes in or out.
+  // Only Drift's button starts it: YouTube's page (or WebKit) going into picture in picture by itself is
+  // turned back at once.
+  let pipWanted = false;
+  const VP = HTMLVideoElement.prototype;
+  const setMode = VP.webkitSetPresentationMode;
+  try {
+    if (setMode) VP.webkitSetPresentationMode = function (m) { if (m === 'picture-in-picture' && !pipWanted) return; return setMode.call(this, m) };
+    if (VP.requestPictureInPicture) VP.requestPictureInPicture = function () { return Promise.reject(new Error('Drift starts picture in picture')) };
+    Object.defineProperty(VP, 'autoPictureInPicture', { get: () => false, set: () => {}, configurable: true });
+  } catch (e) {}
+  document.addEventListener('webkitpresentationmodechanged', (e) => {
+    const v = e.target;
+    if (!v || !v.webkitPresentationMode) return;
+    if (v.webkitPresentationMode === 'picture-in-picture' && !pipWanted && setMode) { try { setMode.call(v, 'inline') } catch (err) {} }
+  }, true);
   const watchPiP = (v) => {
     if (!v || v.__driftPiP) return;
     v.__driftPiP = true;
     const inPiP = () => v.webkitPresentationMode === 'picture-in-picture';
-    v.addEventListener('webkitpresentationmodechanged', () => post({ k: 'pip', on: inPiP() }));
+    v.addEventListener('webkitpresentationmodechanged', () => {
+      if (!inPiP()) pipWanted = false;
+      post({ k: 'pip', on: inPiP() && pipWanted });
+    });
     v.addEventListener('pause', () => { if (inPiP() && !adNow && !v.ended) want = false });
     v.addEventListener('play', () => { if (inPiP()) want = true });
   };
@@ -452,12 +470,12 @@ final class YTWebPlayer {
     try {
       v.disablePictureInPicture = false;
       v.removeAttribute('disablepictureinpicture');
-      if (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) {
-        v.webkitSetPresentationMode(v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+      if (setMode && v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) {
+        const into = v.webkitPresentationMode !== 'picture-in-picture';
+        pipWanted = into;
+        setMode.call(v, into ? 'picture-in-picture' : 'inline');
         return 'ok';
       }
-      if (document.pictureInPictureElement) { document.exitPictureInPicture(); return 'ok' }
-      if (v.requestPictureInPicture) { v.requestPictureInPicture().catch(() => {}); return 'ok' }
     } catch (e) { return String(e) }
     return 'unsupported';
   };

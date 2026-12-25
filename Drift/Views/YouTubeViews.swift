@@ -192,12 +192,13 @@ private struct RTVideoList<Header: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
         ScrollView {
+            // Where the top is (scrolled back to, and watched to know when the list is at the top). Outside the
+            // lazy stack, so it's always there however far down the list is.
+            Color.clear.frame(height: 1).id("rt-top")
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: RTTopOffset.self, value: g.frame(in: .named("rt-list")).minY)
+                })
             LazyVStack(alignment: .leading, spacing: 0) {
-                // Where the top is (scrolled back to, and watched to know when the list is at the top).
-                Color.clear.frame(height: 0).id("rt-top")
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: RTTopOffset.self, value: g.frame(in: .named("rt-list")).minY)
-                    })
                 header
                 if refreshing {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -255,7 +256,7 @@ private struct RTVideoList<Header: View>: View {
 
 /// How far the top of a video list is from the top of its scroll view.
 private struct RTTopOffset: PreferenceKey {
-    static let defaultValue: CGFloat = 0
+    static let defaultValue: CGFloat = -1000
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
