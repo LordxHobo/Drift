@@ -65,6 +65,10 @@ import com.lordxhobo.drift.social.Social
 import com.lordxhobo.drift.youtube.YTVideo
 import com.lordxhobo.drift.youtube.YTViewer
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The YouTube side's own look (the "ReTube" design): Saira lettering, Drift's red, rounded video cards,
@@ -250,7 +254,112 @@ fun RTVideoMenu(v: YTVideo) {
                 }
                 context.startActivity(android.content.Intent.createChooser(send, null))
             })
+            DropdownMenuItem(text = { Text("Save to playlist") }, onClick = { open = false; RTSave.video = v.id to v.title })
+            val removal = LocalListRemoval.current
+            if (removal != null) DropdownMenuItem(text = { Text("Remove from ${removal.title}") }, onClick = { open = false; removal.remove(v.id) })
             if (Social.me != null) DropdownMenuItem(text = { Text("Send to a friend") }, onClick = { open = false; Inbox.sending = v.toTrack() })
+        }
+    }
+}
+
+/** The list a card is in, when a video can be taken out of it (Watch later, Liked videos). */
+class ListRemoval(val title: String, val remove: (String) -> Unit)
+
+val LocalListRemoval = androidx.compose.runtime.staticCompositionLocalOf<ListRemoval?> { null }
+
+/** The video being saved to playlists (id, title): the Save dialog shows while it's set. */
+object RTSave {
+    var video by mutableStateOf<Pair<String, String>?>(null)
+}
+
+/** Save to playlists: each of your playlists ticked when the video's in it (tap to add or take out), and a new one. */
+@Composable
+fun RTSaveDialog() {
+    val target = RTSave.video ?: return
+    val videoId = target.first
+    val scope = rememberCoroutineScope()
+    var options by remember(videoId) { mutableStateOf<List<YTViewer.PlaylistOption>?>(null) }
+    var error by remember(videoId) { mutableStateOf<String?>(null) }
+    var busy by remember(videoId) { mutableStateOf(setOf<String>()) }
+    var creating by remember(videoId) { mutableStateOf(false) }
+    var title by remember(videoId) { mutableStateOf("") }
+    var privacy by remember(videoId) { mutableStateOf("PRIVATE") }
+    LaunchedEffect(videoId) {
+        runCatching { YTViewer.playlistOptions(videoId) }.onSuccess { options = it }.onFailure { error = it.message ?: "That didn't work." }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { RTSave.video = null }) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(RT.corner)).background(RT.card).padding(vertical = 14.dp)
+                .heightIn(max = 520.dp),
+        ) {
+            Text("Save to…", style = RT.style(18.sp, FontWeight.Bold), modifier = Modifier.padding(horizontal = RT.margin, vertical = 6.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                val list = options
+                when {
+                    list != null -> list.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().height(50.dp).clickable(enabled = p.id !in busy) {
+                                busy = busy + p.id
+                                scope.launch {
+                                    runCatching { YTViewer.setSaved(videoId, p.id, !p.saved) }
+                                        .onSuccess { options = options?.map { if (it.id == p.id) it.copy(saved = !p.saved) else it } }
+                                        .onFailure { error = it.message }
+                                    busy = busy - p.id
+                                }
+                            }.padding(horizontal = RT.margin),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = p.saved, onCheckedChange = null,
+                                colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = RT.red, uncheckedColor = RT.grey, checkmarkColor = Color.White),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(p.title, style = RT.style(15.sp, FontWeight.SemiBold), maxLines = 1, modifier = Modifier.weight(1f))
+                            if (p.id in busy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            else Text(when (p.privacy) { "PUBLIC" -> "Public"; "UNLISTED" -> "Unlisted"; else -> "Private" }, style = RT.style(12.sp, color = RT.grey))
+                        }
+                    }
+                    error != null -> Text(error ?: "", style = RT.style(14.sp, color = RT.grey), modifier = Modifier.padding(RT.margin))
+                    else -> Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = RT.red) }
+                }
+                if (options != null && error != null) Text(error ?: "", style = RT.style(12.sp, color = RT.red), modifier = Modifier.padding(horizontal = RT.margin))
+                if (creating) {
+                    Column(Modifier.padding(RT.margin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = title, onValueChange = { title = it }, singleLine = true,
+                            textStyle = RT.style(15.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(RT.corner)).background(RT.field).padding(horizontal = 14.dp, vertical = 12.dp),
+                            decorationBox = { inner -> if (title.isEmpty()) Text("Playlist name", style = RT.style(15.sp, color = RT.grey)); inner() },
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("PRIVATE" to "Private", "UNLISTED" to "Unlisted", "PUBLIC" to "Public").forEach { (k, label) ->
+                                RTPill(label, on = privacy == k) { privacy = k }
+                            }
+                        }
+                        val ok = title.isNotBlank() && "new" !in busy
+                        Box(
+                            Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(RT.corner))
+                                .background(if (ok) RT.red else RT.red.copy(alpha = 0.4f))
+                                .clickable(enabled = ok) {
+                                    busy = busy + "new"
+                                    scope.launch {
+                                        runCatching { YTViewer.createPlaylist(title.trim(), privacy, videoId) }
+                                            .onSuccess { RTSave.video = null }
+                                            .onFailure { error = it.message }
+                                        busy = busy - "new"
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Create", style = RT.style(15.sp, FontWeight.Bold)) }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().height(50.dp).clickable { creating = true }.padding(horizontal = RT.margin), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(androidx.compose.material.icons.Icons.Filled.Add, contentDescription = null, tint = Color.White)
+                        Spacer(Modifier.width(14.dp))
+                        Text("New playlist", style = RT.style(15.sp, FontWeight.SemiBold))
+                    }
+                }
+            }
         }
     }
 }
@@ -303,5 +412,41 @@ fun RTPill(label: String, on: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = RT.style(12.sp, FontWeight.SemiBold))
+    }
+}
+
+/** YouTube's autoplay switch on the video: on, the next video starts by itself when this one ends. */
+@androidx.compose.runtime.Composable
+fun RTAutoplaySwitch() {
+    val on = com.lordxhobo.drift.youtube.YTViewer.autoplay
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier
+            .size(width = 38.dp, height = 30.dp)
+            .clickable(
+                interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) { com.lordxhobo.drift.youtube.YTViewer.setAutoplay(!on) },
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.size(width = 34.dp, height = 14.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
+                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = if (on) 0.55f else 0.3f))
+        )
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier
+                .align(if (on) androidx.compose.ui.Alignment.CenterEnd else androidx.compose.ui.Alignment.CenterStart)
+                .size(20.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (on) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFFD9D9D9)),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                if (on) androidx.compose.material.icons.Icons.Filled.PlayArrow else androidx.compose.material.icons.Icons.Filled.Pause,
+                contentDescription = if (on) "Autoplay on" else "Autoplay off",
+                tint = androidx.compose.ui.graphics.Color.Black,
+                modifier = androidx.compose.ui.Modifier.size(13.dp),
+            )
+        }
     }
 }

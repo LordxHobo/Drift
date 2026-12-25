@@ -81,6 +81,8 @@ final class AppSettings {
     var accentIndex: Int { didSet { defaults.set(accentIndex, forKey: "accentIndex") } }
     /// Lowest-bitrate stream instead of the best one.
     var dataSaver: Bool { didSet { defaults.set(dataSaver, forKey: "dataSaver") } }
+    /// YouTube viewer: the next video starts by itself when one ends (music always goes on down the list).
+    var autoplayVideos: Bool { didSet { defaults.set(autoplayVideos, forKey: "autoplayVideos") } }
     /// Skip intros/outros/talking marked by the SponsorBlock community.
     var skipNonMusic: Bool { didSet { defaults.set(skipNonMusic, forKey: "skipNonMusic") } }
     /// Search YouTube Music "songs" (album audio) instead of all results incl. music videos.
@@ -160,6 +162,7 @@ final class AppSettings {
         let d = UserDefaults.standard
         accentIndex = d.object(forKey: "accentIndex") as? Int ?? 0
         dataSaver = d.bool(forKey: "dataSaver")
+        autoplayVideos = d.object(forKey: "autoplayVideos") as? Bool ?? true
         skipNonMusic = d.object(forKey: "skipNonMusic") as? Bool ?? true
         skipSilence = d.object(forKey: "skipSilence") as? Bool ?? true
         musicInYouTubePlayer = d.object(forKey: "musicInYouTubePlayer") as? Bool ?? true

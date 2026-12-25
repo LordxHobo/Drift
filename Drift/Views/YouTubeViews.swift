@@ -183,12 +183,20 @@ private struct RTVideoList<Header: View>: View {
     let error: String?
     let empty: String
     var reload: () async -> Void
+    /// The dock tab whose second tap scrolls this list up (or refreshes it at the top).
+    var tab: AppTab? = nil
     @ViewBuilder var header: Header
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var atTop = true
+    @State private var refreshing = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
+                if refreshing {
+                    ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.vertical, 10)
+                }
                 if let videos {
                     if videos.isEmpty {
                         Text(empty)
@@ -220,6 +228,21 @@ private struct RTVideoList<Header: View>: View {
             }
         }
         .refreshable { await reload() }
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 8 } action: { _, top in atTop = top }
+        .onChange(of: UIState.shared.ytReselectCount) {
+            guard let tab, UIState.shared.ytReselectTab == tab else { return }
+            if atTop {
+                guard !refreshing else { return }
+                refreshing = true
+                Task {
+                    await reload()
+                    refreshing = false
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.35)) { position.scrollTo(edge: .top) }
+            }
+        }
         .background(RT.bg)
     }
 }
@@ -246,7 +269,7 @@ struct YTHomeView: View {
 
     var body: some View {
         RTVideoList(videos: load.value, error: load.error,
-                    empty: "Nothing to show yet. Watch a few videos and YouTube fills this in.", reload: load.run) {
+                    empty: "Nothing to show yet. Watch a few videos and YouTube fills this in.", reload: load.run, tab: .ytHome) {
             RTHeader()
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -257,6 +280,20 @@ struct YTHomeView: View {
 
 struct YTFeedView: View {
     let feed: YTFeed
+
+    /// Watch later and Liked videos: "Remove from …" in each video's menu.
+    private var removal: YTListRemoval? {
+        guard feed == .watchLater || feed == .liked else { return nil }
+        let load = self.load
+        let feed = self.feed
+        return YTListRemoval(title: feed.title) { id in
+            load.value?.removeAll { $0.id == id }
+            Task {
+                if feed == .liked { try? await YTViewer.shared.removeLike(id) }
+                else { try? await YTViewer.shared.setSaved(id, in: "WL", false) }
+            }
+        }
+    }
     @State private var load: YTLoad<[YTVideo]>
     init(feed: YTFeed) {
         self.feed = feed
@@ -264,6 +301,7 @@ struct YTFeedView: View {
     }
     var body: some View {
         RTVideoList(videos: load.value, error: load.error, empty: "Nothing here yet.", reload: load.run) { Color.clear.frame(height: 8) }
+            .environment(\.ytListRemoval, removal)
             .rtPageBar(feed.title)
             .task { if load.value == nil { await load.run() } }
     }
@@ -428,7 +466,7 @@ struct YTSubscriptionsView: View {
     var body: some View {
         RTVideoList(videos: load.value?.filter(keep), error: load.error,
                     empty: chip == 0 ? "Nothing new from your subscriptions." : "Nothing here right now.",
-                    reload: { await load.run(); await channels.run() }) {
+                    reload: { await load.run(); await channels.run() }, tab: .ytSubs) {
             RTHeader()
             channelRow
             RTChips(labels: ["All", "Today", "Videos", "Live"], selected: $chip)
@@ -894,6 +932,9 @@ struct YTWatchView: View {
                 Button { act({ try await YTViewer.shared.watchLater(id) }, "Saved to Watch later") } label: {
                     Label("Save to Watch later", systemImage: "clock")
                 }
+                Button { UIState.shared.saveVideo = YTSaveTarget(id: id, title: details?.title ?? t?.title ?? "") } label: {
+                    Label("Save to playlist", systemImage: "text.badge.plus")
+                }
                 if let t {
                     Button { DownloadManager.shared.download(t); notice = "Downloading" } label: {
                         Label("Download", systemImage: "arrow.down.circle")
@@ -1060,6 +1101,8 @@ private struct YTPlayerView: View {
                         }
                         .accessibilityLabel(fullScreen ? "Close full screen" : "Minimise")
                         Spacer()
+                        RTAutoplaySwitch()
+                            .simultaneousGesture(TapGesture().onEnded { poke += 1 })
                         RTAirPlayButton()
                             .frame(width: 30, height: 30)
                             .accessibilityLabel("AirPlay")
@@ -1218,6 +1261,24 @@ private struct YTPlayerView: View {
             }
             .frame(height: geo.size.height)
             .contentShape(Rectangle())
+            // While scrubbing: the frame at that moment above the finger.
+            .overlay(alignment: .bottomLeading) {
+                if let t = drag, !thin {
+                    let pw: CGFloat = fullScreen ? 200 : 160
+                    RTScrubPreview(videoId: track.id, time: t, duration: d, width: pw)
+                        .offset(x: min(max(0, w * fraction - pw / 2), max(0, w - pw)), y: -(geo.size.height + 14))
+                        .allowsHitTesting(false)
+                }
+            }
+            // Its frames are fetched as the video opens, ready for the first scrub.
+            .task(id: thin ? "" : track.id) { if !thin { await StoryboardCache.load(track.id) } }
+            // Held still for a moment: the video itself jumps there, showing the exact frame.
+            .task(id: drag) {
+                guard let t = drag, !thin else { return }
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                player.seek(to: t)
+            }
             .gesture(thin ? nil : DragGesture(minimumDistance: 0)
                 .onChanged { v in drag = min(d, max(0, v.location.x / w * d)) }
                 .onEnded { v in
@@ -1230,6 +1291,76 @@ private struct YTPlayerView: View {
         .accessibilityElement()
         .accessibilityLabel("Video position")
         .accessibilityValue("\(timeText(player.currentTime)) of \(timeText(player.duration))")
+    }
+}
+
+/// The frame at a moment of the video (from YouTube's storyboard), shown above the timeline while scrubbing.
+private struct RTScrubPreview: View {
+    let videoId: String
+    let time: Double
+    let duration: Double
+    var width: CGFloat
+    @State private var image: CGImage?
+    @State private var loaded: YTStoryboard?
+
+    var body: some View {
+        let board = loaded ?? (StoryboardCache.boards[videoId] ?? nil)
+        let ratio = board.map { CGFloat($0.height) / CGFloat($0.width) } ?? 9 / 16
+        let frame = board?.frame(at: time, duration: duration)
+        ZStack {
+            Color.black.opacity(0.7)
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
+            }
+        }
+        .frame(width: width, height: width * ratio)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white, lineWidth: 1.5))
+        .overlay(alignment: .bottom) {
+            Text(timeText(time))
+                .font(RT.font(13, .bold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .shadow(color: .black, radius: 3)
+                .padding(.bottom, 4)
+        }
+        .task(id: videoId) {
+            await StoryboardCache.load(videoId)
+            loaded = StoryboardCache.boards[videoId] ?? nil
+        }
+        .task(id: frame.map { "\($0.url)|\($0.rect.minX)|\($0.rect.minY)" } ?? "") {
+            guard let frame, let sheet = await StoryboardCache.sheet(frame.url) else { return }
+            // Kept until the next one is ready (no flicker while moving).
+            if let cut = sheet.cropping(to: frame.rect) { image = cut }
+        }
+    }
+}
+
+/// Storyboards and their sheets, kept while the app runs.
+@MainActor
+private enum StoryboardCache {
+    /// nil inside: asked, and YouTube has none.
+    static var boards: [String: YTStoryboard?] = [:]
+    private static var sheets: [URL: CGImage] = [:]
+    private static var order: [URL] = []
+
+    static func load(_ id: String) async {
+        guard boards[id] == nil else { return }
+        boards[id] = .some(nil)
+        let board = await YTViewer.shared.storyboard(id)
+        // Stopped halfway: asked again next time.
+        if Task.isCancelled && board == nil { boards[id] = nil; return }
+        boards[id] = .some(board)
+    }
+
+    static func sheet(_ url: URL) async -> CGImage? {
+        if let s = sheets[url] { return s }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let image = UIImage(data: data)?.cgImage else { return nil }
+        sheets[url] = image
+        order.append(url)
+        if order.count > 24 { sheets[order.removeFirst()] = nil }
+        return image
     }
 }
 

@@ -11,6 +11,12 @@ final class UIState {
     var inviteTrack: Track?
     /// Song being sent to friends (their inbox).
     var sendTrack: Track?
+    /// A YouTube video being saved to playlists (the Save sheet).
+    var saveVideo: YTSaveTarget?
+    /// The dock's tab was tapped while already on it, at its first page (Home, Subscriptions): scroll up, or
+    /// refresh when already at the top.
+    var ytReselectTab: AppTab?
+    var ytReselectCount = 0
     /// A notification about a song from a friend was tapped: open Friends on the inbox.
     var openInbox = false
     /// A video to open on its watch page (the YouTube viewer).

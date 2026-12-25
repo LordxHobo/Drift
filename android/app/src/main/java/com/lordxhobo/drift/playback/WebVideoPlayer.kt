@@ -26,6 +26,8 @@ class WebVideoPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     private var playWhenReady = false
     private var prepared = false
     private var ended = false
+    /** The one loaded is a video from the YouTube viewer (not a song). */
+    private var loadedWatch = false
     private var repeat = Player.REPEAT_MODE_OFF
     private var params = PlaybackParameters.DEFAULT
     /** Where to start the video (before the page reports where it is). */
@@ -44,6 +46,8 @@ class WebVideoPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
                         YTWeb.seek(0)
                         YTWeb.play()
                     }
+                    // A video with autoplay off: it stays (play starts it again).
+                    loadedWatch && !com.lordxhobo.drift.youtube.YTViewer.autoplay -> ended = true
                     index + 1 < items.size -> goTo(index + 1)
                     repeat == Player.REPEAT_MODE_ALL && items.isNotEmpty() -> goTo(0)
                     else -> ended = true
@@ -86,6 +90,7 @@ class WebVideoPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         val track = runCatching {
             items[index].mediaMetadata.extras?.getString(Playback.TRACK_KEY)?.let { com.lordxhobo.drift.data.Library.json.decodeFromString(com.lordxhobo.drift.data.Track.serializer(), it) }
         }.getOrNull()
+        loadedWatch = track?.watch == true
         YTWeb.load(items[index].mediaId, startMs, playWhenReady, music = track?.watch != true)
         YTWeb.rate(params.speed)
     }

@@ -84,6 +84,15 @@ object YTViewer {
         private set
     /** Music, or the YouTube viewer. */
     var on by mutableStateOf(false)
+
+    /** The next video starts by itself when one ends (music always goes on down the list). */
+    var autoplay by mutableStateOf(true)
+        private set
+
+    fun setAutoplay(value: Boolean) {
+        autoplay = value
+        if (::prefs.isInitialized) prefs.edit().putBoolean("autoplay", value).apply()
+    }
         private set
     /** Channel pictures seen so far, by channel id (for videos that come without one). */
     val avatars = androidx.compose.runtime.mutableStateMapOf<String, String>()
@@ -106,6 +115,7 @@ object YTViewer {
     fun init(context: Context) {
         prefs = context.getSharedPreferences("drift.youtube", Context.MODE_PRIVATE)
         cookie = prefs.getString("cookie", "") ?: ""
+        autoplay = prefs.getBoolean("autoplay", true)
         signedIn = sapisid() != null
         on = signedIn && prefs.getBoolean("on", false)
     }
@@ -275,6 +285,12 @@ object YTViewer {
         return channel to list
     }
 
+    /** The video's storyboard, for previews while scrubbing (null: YouTube has none, e.g. live). */
+    suspend fun storyboard(id: String): YTStoryboard? = runCatching {
+        val spec = (get(get(get(post("player", mapOf("videoId" to id)), "storyboards"), "playerStoryboardSpecRenderer"), "spec") as? JsonPrimitive)?.content
+        spec?.let { YTStoryboard.parse(it) }
+    }.getOrNull()
+
     suspend fun video(id: String): YTVideoDetails {
         val data = post("next", mapOf("videoId" to id))
         val primary = find(data, "videoPrimaryInfoRenderer")
@@ -318,8 +334,47 @@ object YTViewer {
         post("like/dislike", mapOf("target" to mapOf("videoId" to videoId)))
     }
 
-    suspend fun watchLater(videoId: String) {
-        post("browse/edit_playlist", mapOf("playlistId" to "WL", "actions" to listOf(mapOf("addedVideoId" to videoId, "action" to "ACTION_ADD_VIDEO"))))
+    suspend fun watchLater(videoId: String) = setSaved(videoId, "WL", true)
+
+    /** One of your playlists, with whether the video is in it (the Save dialog). */
+    data class PlaylistOption(val id: String, val title: String, val saved: Boolean, val privacy: String)
+
+    /** Your playlists (Watch later first), each with whether the video is in it. */
+    suspend fun playlistOptions(videoId: String): List<PlaylistOption> {
+        val data = post("playlist/get_add_to_playlist", mapOf("videoIds" to listOf(videoId)))
+        val out = mutableListOf<PlaylistOption>()
+        fun walk(n: JsonElement?) {
+            when (n) {
+                is JsonArray -> n.forEach { walk(it) }
+                is JsonObject -> {
+                    val r = n["playlistAddToOptionRenderer"]
+                    val id = str(get(r, "playlistId"))
+                    if (r != null && id != null) {
+                        if (out.none { it.id == id }) out += PlaylistOption(id, text(get(r, "title")), str(get(r, "containsSelectedVideos")) == "ALL", str(get(r, "privacy")) ?: "")
+                    } else n.values.forEach { walk(it) }
+                }
+                else -> {}
+            }
+        }
+        walk(data)
+        return out
+    }
+
+    /** Adds the video to a playlist, or takes it out. */
+    suspend fun setSaved(videoId: String, playlistId: String, saved: Boolean) {
+        val action = if (saved) mapOf("addedVideoId" to videoId, "action" to "ACTION_ADD_VIDEO")
+        else mapOf("removedVideoId" to videoId, "action" to "ACTION_REMOVE_VIDEO_BY_VIDEO_ID")
+        post("browse/edit_playlist", mapOf("playlistId" to playlistId, "actions" to listOf(action)))
+    }
+
+    /** A new playlist with this video in it. */
+    suspend fun createPlaylist(title: String, privacy: String, videoId: String) {
+        post("playlist/create", mapOf("title" to title, "privacyStatus" to privacy, "videoIds" to listOf(videoId)))
+    }
+
+    /** Takes your like off (out of Liked videos). */
+    suspend fun removeLike(videoId: String) {
+        post("like/removelike", mapOf("target" to mapOf("videoId" to videoId)))
     }
 
     // MARK: Comments
@@ -529,5 +584,45 @@ object YTViewer {
         }
         walk(n)
         return out
+    }
+}
+
+
+/** YouTube's storyboard for a video: sheets of small frames, shown above the timeline while scrubbing. */
+data class YTStoryboard(
+    val base: String, val level: Int, val width: Int, val height: Int, val count: Int,
+    val columns: Int, val rows: Int, val intervalMs: Double, val name: String, val sigh: String,
+) {
+    /** The sheet and where the frame for [ms] sits in it (left, top). */
+    fun frame(ms: Long, durationMs: Long): Triple<String, Int, Int> {
+        var i = if (intervalMs > 0) (ms / intervalMs).toInt() else (ms.toDouble() / durationMs.coerceAtLeast(1) * count).toInt()
+        i = i.coerceIn(0, count - 1)
+        val perSheet = columns * rows
+        val sheet = i / perSheet
+        val pos = i % perSheet
+        var url = base.replace("\$L", level.toString()).replace("\$N", name.replace("\$M", sheet.toString()))
+        url += (if ('?' in url) "&" else "?") + "sigh=" + sigh
+        return Triple(url, (pos % columns) * width, (pos / columns) * height)
+    }
+
+    companion object {
+        /** From the player's spec ("url|w#h#count#cols#rows#interval#name#sigh|…"): the sharpest level. */
+        fun parse(spec: String): YTStoryboard? {
+            val parts = spec.split("|")
+            if (parts.size < 2) return null
+            for (i in parts.lastIndex downTo 1) {
+                val f = parts[i].split("#")
+                if (f.size < 8) continue
+                val w = f[0].toIntOrNull() ?: continue
+                val h = f[1].toIntOrNull() ?: continue
+                val c = f[2].toIntOrNull() ?: continue
+                val cols = f[3].toIntOrNull() ?: continue
+                val rows = f[4].toIntOrNull() ?: continue
+                val iv = f[5].toDoubleOrNull() ?: continue
+                if (w <= 0 || h <= 0 || c <= 0 || cols <= 0 || rows <= 0) continue
+                return YTStoryboard(parts[0], i - 1, w, h, c, cols, rows, iv, f[6], f[7])
+            }
+            return null
+        }
     }
 }

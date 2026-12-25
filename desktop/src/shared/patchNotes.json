@@ -2,6 +2,33 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 87,
+      "date": "2026-12-25",
+      "title": "Autoplay switch, scrubbing previews and playlists",
+      "notes": [
+        {
+          "text": "An autoplay switch on the video's controls, like YouTube's. Turn it off and a video stays when it ends instead of playing the next one. Music still plays on down the list.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Swiping down on a video always takes you back to the feed, however many suggested or autoplayed videos you watched in a row.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Scrubbing the timeline shows the frame you're on, with the time. Hold still for a moment and the video jumps there for the exact frame.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Save to playlist in a video's ⋯ menu: tick or untick any of your playlists, or make a new one. Watch later and Liked videos let you remove videos.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Tap Home or Subscriptions again to jump back to the top. Tap once more at the top to refresh.",
+          "platforms": ["ios", "android"]
+        }
+      ]
+    },
+    {
       "id": 86,
       "date": "2026-12-24",
       "title": "Real full screen and picture in picture",

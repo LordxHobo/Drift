@@ -134,6 +134,9 @@ struct SongSheetsModifier: ViewModifier {
             .sheet(item: binding(\.shareTrack)) { track in
                 ShareSongSheet(track: track)
             }
+            .sheet(item: binding(\.saveVideo)) { v in
+                YTSaveSheet(video: v)
+            }
     }
 }
 

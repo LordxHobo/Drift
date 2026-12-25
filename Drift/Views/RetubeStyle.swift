@@ -265,11 +265,20 @@ struct RTVideoCard: View {
 struct RTVideoMenu<Content: View>: View {
     let video: YTVideo
     @ViewBuilder var label: Content
+    @Environment(\.ytListRemoval) private var removal
 
     var body: some View {
         Menu {
             Button { Task { try? await YTViewer.shared.watchLater(video.id) } } label: {
                 Label("Save to Watch later", systemImage: "clock")
+            }
+            Button { UIState.shared.saveVideo = YTSaveTarget(id: video.id, title: video.title) } label: {
+                Label("Save to playlist", systemImage: "text.badge.plus")
+            }
+            if let removal {
+                Button(role: .destructive) { removal.remove(video.id) } label: {
+                    Label("Remove from \(removal.title)", systemImage: "minus.circle")
+                }
             }
             Button { DownloadManager.shared.download(video.track) } label: {
                 Label("Download", systemImage: "arrow.down.circle")
@@ -286,6 +295,169 @@ struct RTVideoMenu<Content: View>: View {
             label
         }
         .accessibilityLabel("More for \(video.title)")
+    }
+}
+
+/// The list a video card is in, when a video can be taken out of it (Watch later, Liked videos).
+struct YTListRemoval {
+    let title: String
+    let remove: @MainActor (String) -> Void
+}
+
+private struct YTListRemovalKey: EnvironmentKey {
+    static let defaultValue: YTListRemoval? = nil
+}
+
+extension EnvironmentValues {
+    var ytListRemoval: YTListRemoval? {
+        get { self[YTListRemovalKey.self] }
+        set { self[YTListRemovalKey.self] = newValue }
+    }
+}
+
+/// Save to playlists: each of your playlists with a tick when the video is in it (tap to add or take out),
+/// and a new playlist.
+struct YTSaveSheet: View {
+    let video: YTSaveTarget
+    @Environment(\.dismiss) private var dismiss
+    @State private var options: [YTPlaylistOption]?
+    @State private var error: String?
+    @State private var busy: Set<String> = []
+    @State private var creating = false
+    @State private var newTitle = ""
+    @State private var newPrivacy = "PRIVATE"
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Save to…").font(RT.font(18, .bold)).foregroundStyle(.white)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34).background(RT.button, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, RT.margin)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let options {
+                        ForEach(options) { row($0) }
+                    } else if let error {
+                        Text(error).font(RT.font(14)).foregroundStyle(RT.grey).padding(30)
+                    } else {
+                        ProgressView().tint(.white).padding(40)
+                    }
+                    newPlaylist
+                }
+            }
+        }
+        .background(RT.bg)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(RT.bg)
+        .task {
+            do { options = try await YTViewer.shared.playlistOptions(for: video.id) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func row(_ p: YTPlaylistOption) -> some View {
+        Button { toggle(p) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: p.saved ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 22))
+                    .foregroundStyle(p.saved ? RT.red : RT.grey)
+                Text(p.title).font(RT.font(15, .semibold)).foregroundStyle(.white).lineLimit(1)
+                Spacer()
+                if busy.contains(p.id) {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: p.privacy == "PUBLIC" ? "globe" : p.privacy == "UNLISTED" ? "link" : "lock")
+                        .font(.system(size: 14)).foregroundStyle(RT.grey)
+                }
+            }
+            .padding(.horizontal, RT.margin)
+            .frame(height: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy.contains(p.id))
+    }
+
+    @ViewBuilder private var newPlaylist: some View {
+        if creating {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("", text: $newTitle, prompt: Text("Playlist name").foregroundColor(RT.grey))
+                    .font(RT.font(15))
+                    .foregroundStyle(.white)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(RT.field, in: RoundedRectangle(cornerRadius: RT.corner, style: .continuous))
+                Picker("Privacy", selection: $newPrivacy) {
+                    Text("Private").tag("PRIVATE")
+                    Text("Unlisted").tag("UNLISTED")
+                    Text("Public").tag("PUBLIC")
+                }
+                .pickerStyle(.segmented)
+                Button { create() } label: {
+                    Text("Create")
+                        .font(RT.font(15, .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(RT.red.opacity(newTitle.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1),
+                                    in: RoundedRectangle(cornerRadius: RT.corner, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty || busy.contains("new"))
+            }
+            .padding(RT.margin)
+        } else {
+            Button { creating = true; focused = true } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "plus").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white).frame(width: 22)
+                    Text("New playlist").font(RT.font(15, .semibold)).foregroundStyle(.white)
+                    Spacer()
+                }
+                .padding(.horizontal, RT.margin)
+                .frame(height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func toggle(_ p: YTPlaylistOption) {
+        guard let i = options?.firstIndex(of: p) else { return }
+        busy.insert(p.id)
+        Task {
+            defer { busy.remove(p.id) }
+            do {
+                try await YTViewer.shared.setSaved(video.id, in: p.id, !p.saved)
+                options?[i].saved.toggle()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func create() {
+        let title = newTitle.trimmingCharacters(in: .whitespaces)
+        busy.insert("new")
+        Task {
+            defer { busy.remove("new") }
+            do {
+                try await YTViewer.shared.createPlaylist(title, privacy: newPrivacy, with: video.id)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -369,4 +541,36 @@ struct RTAirPlayButton: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+/// YouTube's autoplay switch on the video: on, the next video starts by itself when this one ends.
+struct RTAutoplaySwitch: View {
+    private var settings: AppSettings { .shared }
+
+    var body: some View {
+        let on = settings.autoplayVideos
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { settings.autoplayVideos.toggle() }
+        } label: {
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(on ? 0.55 : 0.3))
+                    .frame(width: 34, height: 14)
+                Circle()
+                    .fill(on ? Color.white : Color(white: 0.85))
+                    .frame(width: 20, height: 20)
+                    .overlay(
+                        Image(systemName: on ? "play.fill" : "pause.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.black)
+                    )
+                    .shadow(color: .black.opacity(0.3), radius: 2)
+            }
+            .frame(width: 36, height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Autoplay")
+        .accessibilityValue(on ? "On" : "Off")
+    }
 }

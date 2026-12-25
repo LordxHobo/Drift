@@ -584,6 +584,12 @@ final class Player {
             if webActive { YTWebPlayer.shared.play() } else { av.play() }
             return
         }
+        // A video from the YouTube viewer with autoplay off: it stays, paused, ready to play again.
+        if auto, current?.watch == true, !AppSettings.shared.autoplayVideos {
+            pause()
+            seek(to: 0)
+            return
+        }
         if index + 1 < queue.count {
             index += 1
             load()

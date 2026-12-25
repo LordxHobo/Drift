@@ -125,7 +125,7 @@ struct RootView: View {
             // A video from the viewer opens its watch page (not the music player).
             guard let id else { return }
             ui.openVideo = nil
-            openFromDrawer(.ytWatch(id))
+            openVideoPage(id)
         }
         .sheet(isPresented: $ui.showRemote) { RemotePlayerSheet() }
         .sheet(isPresented: Binding(get: { !patchNotes.isEmpty && !social.showOnboarding },
@@ -262,6 +262,21 @@ extension RootView {
         if let t = player.current, t.watch == true { openFromDrawer(.ytWatch(t.id)) } else { ui.showPlayer = true }
     }
 
+    /// A video's watch page. Over another watch page (a suggestion, or autoplay) it takes that one's place,
+    /// so swiping down always goes back to the feed, however many videos in a row.
+    func openVideoPage(_ id: String) {
+        let watching = ui.watchPages.filter { $0.hasPrefix("\(tab)#") && $0 != "\(tab)#search" }
+        guard !watching.isEmpty else { openFromDrawer(.ytWatch(id)); return }
+        if watching.contains("\(tab)#\(id)") { return }
+        ui.showDrawer = false
+        switch tab {
+        case .ytHome: ytHomePath.removeLast(); ytHomePath.append(Route.ytWatch(id))
+        case .ytSubs: ytSubsPath.removeLast(); ytSubsPath.append(Route.ytWatch(id))
+        case .ytLibrary: ytLibraryPath.removeLast(); ytLibraryPath.append(Route.ytWatch(id))
+        default: openFromDrawer(.ytWatch(id))
+        }
+    }
+
     /// Pages picked in the drawer open in the tab you're on.
     func openFromDrawer(_ route: Route) {
         ui.showDrawer = false
@@ -284,8 +299,12 @@ extension RootView {
         case .search: searchPath = NavigationPath()
         case .podcasts: podcastsPath = NavigationPath()
         case .library: libraryPath = NavigationPath()
-        case .ytHome: ytHomePath = NavigationPath()
-        case .ytSubs: ytSubsPath = NavigationPath()
+        case .ytHome, .ytSubs:
+            // Already at the feed: scroll up, or refresh at the top (the feed does it).
+            if (t == .ytHome ? ytHomePath : ytSubsPath).isEmpty {
+                ui.ytReselectTab = t
+                ui.ytReselectCount += 1
+            } else if t == .ytHome { ytHomePath = NavigationPath() } else { ytSubsPath = NavigationPath() }
         case .ytLibrary: ytLibraryPath = NavigationPath()
         case .ytSearch: ytSearchPath = NavigationPath()
         }

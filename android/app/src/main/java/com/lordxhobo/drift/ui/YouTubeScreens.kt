@@ -109,6 +109,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -369,8 +371,22 @@ private fun Spinning() {
 
 /** A page of video cards (after an optional header), with loading, failure and empty states. */
 @Composable
-private fun VideoList(title: String?, loaded: Loaded<List<YTVideo>>, empty: String, back: Boolean, header: @Composable () -> Unit = {}, filter: (YTVideo) -> Boolean = { true }) {
+private fun VideoList(title: String?, loaded: Loaded<List<YTVideo>>, empty: String, back: Boolean, header: @Composable () -> Unit = {}, filter: (YTVideo) -> Boolean = { true }, tab: Tab? = null) {
     val list = loaded.value?.filter(filter)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var refreshing by remember { mutableStateOf(false) }
+    // The dock's tab tapped again: up to the top, or (already there) refreshed.
+    val seen = remember { mutableStateOf(Nav.reselectCount) }
+    LaunchedEffect(Nav.reselectCount) {
+        if (Nav.reselectCount == seen.value) return@LaunchedEffect
+        seen.value = Nav.reselectCount
+        if (tab == null || Nav.reselectTab != tab) return@LaunchedEffect
+        if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 8) {
+            refreshing = true
+            loaded.reload()
+        } else listState.animateScrollToItem(0)
+    }
+    LaunchedEffect(loaded.value, loaded.error) { refreshing = false }
     // The first few get their sound and picture found now, so they start the moment they're tapped.
     LaunchedEffect(list?.firstOrNull()?.id) {
         val first = list.orEmpty().filter { !it.live }.take(4)
@@ -381,9 +397,10 @@ private fun VideoList(title: String?, loaded: Loaded<List<YTVideo>>, empty: Stri
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().background(RT.bg), contentPadding = PaddingValues(bottom = 100.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(RT.bg), state = listState, contentPadding = PaddingValues(bottom = 100.dp)) {
         if (back) item { RTBackBar(title ?: "") }
         item { header() }
+        if (refreshing) item { Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = RT.red, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)) } }
         when {
             list == null && loaded.error != null -> item { RTFailed(loaded.error, loaded.reload) }
             list == null -> item { RTSpinning() }
@@ -425,12 +442,21 @@ fun YTHomeScreen() {
         YTViewer.feed(YTViewer.Feed.HOME).ifEmpty { YTViewer.feed(YTViewer.Feed.SUBSCRIPTIONS) }
     }
     LaunchedEffect(Unit) { YTViewer.loadAccount() }
-    VideoList(null, loaded, "Nothing to show yet. Watch a few videos and YouTube fills this in.", back = false, header = { RTHeader() })
+    VideoList(null, loaded, "Nothing to show yet. Watch a few videos and YouTube fills this in.", back = false, header = { RTHeader() }, tab = Tab.YT_HOME)
 }
 
 @Composable
 fun YTFeedScreen(feed: YTViewer.Feed) {
-    VideoList(feed.title, rememberYT(feed) { YTViewer.feed(feed) }, "Nothing here yet.", back = true)
+    val scope = rememberCoroutineScope()
+    var removed by remember(feed) { mutableStateOf(setOf<String>()) }
+    // Watch later and Liked videos: "Remove from …" in each video's menu.
+    val removal = if (feed == YTViewer.Feed.WATCH_LATER || feed == YTViewer.Feed.LIKED) ListRemoval(feed.title) { id ->
+        removed = removed + id
+        scope.launch { runCatching { if (feed == YTViewer.Feed.LIKED) YTViewer.removeLike(id) else YTViewer.setSaved(id, "WL", false) } }
+    } else null
+    androidx.compose.runtime.CompositionLocalProvider(LocalListRemoval provides removal) {
+        VideoList(feed.title, rememberYT(feed) { YTViewer.feed(feed) }, "Nothing here yet.", back = true, filter = { it.id !in removed })
+    }
 }
 
 /** Search: the field at the top, recent searches and YouTube's suggestions while typing, then the videos. */
@@ -520,7 +546,7 @@ fun YTSubscriptionsScreen() {
     val loaded = rememberYT("subscriptions") { YTViewer.feed(YTViewer.Feed.SUBSCRIPTIONS) }
     var chip by remember { mutableStateOf(0) }
     VideoList(
-        title = null, loaded = loaded, empty = if (chip == 0) "Nothing new from your subscriptions." else "Nothing here right now.", back = false,
+        title = null, loaded = loaded, empty = if (chip == 0) "Nothing new from your subscriptions." else "Nothing here right now.", back = false, tab = Tab.YT_SUBS,
         header = {
             Column {
                 RTHeader()
@@ -829,6 +855,10 @@ fun YTWatchScreen(id: String) {
                                         menu = false
                                         scope.launch { runCatching { YTViewer.watchLater(id) }.onSuccess { say("Saved to Watch later") }.onFailure { say(it.message) } }
                                     })
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Save to playlist") }, onClick = {
+                                        menu = false
+                                        RTSave.video = id to (t?.title ?: "")
+                                    })
                                     if (t != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Download") }, onClick = { menu = false; Downloads.download(t); say("Downloading") })
                                     if (t != null && Social.me != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Send to a friend") }, onClick = { menu = false; Inbox.sending = t })
                                     val sb = Skipping.sponsors
@@ -995,6 +1025,8 @@ private fun YTPlayer(t: Track, fullScreen: Boolean = false, onClose: (() -> Unit
                     if (onClose != null) onClose() else if (Nav.top is Screen.YTWatch) Nav.back()
                 }
                 Spacer(Modifier.weight(1f))
+                RTAutoplaySwitch()
+                Spacer(Modifier.width(12.dp))
                 val ctx = LocalContext.current
                 if (pipSupported(ctx)) {
                     PlainIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", 24.dp) { enterSystemPiP(ctx) }
@@ -1078,8 +1110,30 @@ private fun Timeline(thin: Boolean = false, onUse: () -> Unit = {}) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val fraction = drag ?: (Playback.position.toFloat() / duration).coerceIn(0f, 1f)
     val segments = if (Skipping.sponsors) Skipping.shown else emptyList()
+    val videoId = Playback.current?.id
+    // Its frames are fetched as the video opens, ready for the first scrub.
+    if (!thin && videoId != null) LaunchedEffect(videoId) { StoryboardCache.load(videoId) }
+    // Held still for a moment while scrubbing: the video itself jumps there (the exact frame).
+    LaunchedEffect(drag) {
+        val f = drag ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        Playback.seek((f * duration).toLong())
+    }
+    var barWidth by remember { mutableStateOf(0) }
+    val d = drag
+    if (!thin && d != null && videoId != null && barWidth > 0) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val pw = with(density) { (if (videoFullScreen) 200.dp else 160.dp).roundToPx() }
+        val x = (barWidth * d - pw / 2f).coerceIn(0f, (barWidth - pw).coerceAtLeast(0).toFloat()).toInt()
+        androidx.compose.ui.window.Popup(
+            alignment = Alignment.TopStart,
+            offset = IntOffset(x, -with(density) { (if (videoFullScreen) 128.dp else 104.dp).roundToPx() }),
+        ) { ScrubPreview(videoId, (d * duration).toLong(), duration, if (videoFullScreen) 200.dp else 160.dp) }
+    }
     Canvas(
-        Modifier.fillMaxWidth().height(if (thin) 3.dp else 22.dp).then(
+        Modifier.fillMaxWidth().height(if (thin) 3.dp else 22.dp)
+            .onSizeChanged { barWidth = it.width }
+            .then(
             if (thin) Modifier else Modifier
                 .pointerInput(duration) { detectTapGestures { o -> Playback.seek((o.x / size.width * duration).toLong()); onUse() } }
                 .pointerInput(duration) {
@@ -1102,6 +1156,69 @@ private fun Timeline(thin: Boolean = false, onUse: () -> Unit = {}) {
             drawRect(segmentColor(s.category).copy(alpha = 0.9f), Offset(x0, y), Size((x1 - x0).coerceAtLeast(2f), h))
         }
         if (!thin) drawCircle(RT.red, radius = 6.5.dp.toPx(), center = Offset(size.width * fraction, size.height / 2))
+    }
+}
+
+/** The frame at a moment of the video (from YouTube's storyboard), above the timeline while scrubbing. */
+@Composable
+private fun ScrubPreview(videoId: String, ms: Long, durationMs: Long, width: androidx.compose.ui.unit.Dp) {
+    val board = StoryboardCache.boards[videoId]
+    val ratio = board?.let { it.height.toFloat() / it.width } ?: (9f / 16f)
+    var image by remember(videoId) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val frame = board?.frame(ms, durationMs)
+    val context = LocalContext.current
+    LaunchedEffect(frame) {
+        val f = frame ?: return@LaunchedEffect
+        val b = board ?: return@LaunchedEffect
+        val sheet = StoryboardCache.sheet(context, f.first) ?: return@LaunchedEffect
+        // Kept until the next one is ready (no flicker while moving).
+        runCatching {
+            val w = b.width.coerceAtMost(sheet.width - f.second)
+            val h = b.height.coerceAtMost(sheet.height - f.third)
+            if (w > 0 && h > 0) image = android.graphics.Bitmap.createBitmap(sheet, f.second, f.third, w, h).asImageBitmap()
+        }
+    }
+    Box(
+        Modifier.width(width).height(width * ratio)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.7f))
+            .border(1.5.dp, Color.White, RoundedCornerShape(8.dp)),
+    ) {
+        image?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        val secs = ms / 1000
+        Text(
+            if (secs >= 3600) "%d:%02d:%02d".format(secs / 3600, secs % 3600 / 60, secs % 60) else "%d:%02d".format(secs / 60, secs % 60),
+            style = RT.style(13.sp, FontWeight.Bold).copy(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 6f)),
+            color = Color.White,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+        )
+    }
+}
+
+/** Storyboards and their sheets, kept while the app runs. */
+private object StoryboardCache {
+    /** Asked for (null inside: YouTube has none). */
+    val boards = androidx.compose.runtime.mutableStateMapOf<String, YTStoryboard?>()
+    private val asked = mutableSetOf<String>()
+    private val sheets = object : LinkedHashMap<String, android.graphics.Bitmap>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, android.graphics.Bitmap>?) = size > 24
+    }
+
+    suspend fun load(id: String) {
+        if (!asked.add(id)) return
+        val b = YTViewer.storyboard(id)
+        if (b == null) { asked.remove(id); return }
+        boards[id] = b
+    }
+
+    suspend fun sheet(context: android.content.Context, url: String): android.graphics.Bitmap? {
+        sheets[url]?.let { return it }
+        val result = coil.Coil.imageLoader(context).execute(
+            coil.request.ImageRequest.Builder(context).data(url).allowHardware(false).build()
+        )
+        val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return null
+        sheets[url] = bmp
+        return bmp
     }
 }
 

@@ -348,7 +348,46 @@ final class YTViewer {
     }
 
     func watchLater(_ videoId: String) async throws {
-        _ = try await post("browse/edit_playlist", ["playlistId": "WL", "actions": [["addedVideoId": videoId, "action": "ACTION_ADD_VIDEO"]]])
+        try await setSaved(videoId, in: "WL", true)
+    }
+
+    /// Your playlists (Watch later first), each with whether the video is in it.
+    func playlistOptions(for videoId: String) async throws -> [YTPlaylistOption] {
+        let data = try await post("playlist/get_add_to_playlist", ["videoIds": [videoId]])
+        var out: [YTPlaylistOption] = []
+        func walk(_ n: Any?) {
+            if let a = n as? [Any] { a.forEach(walk); return }
+            guard let o = n as? [String: Any] else { return }
+            if let r = o["playlistAddToOptionRenderer"] as? [String: Any], let id = YT.str(r["playlistId"]) {
+                if !out.contains(where: { $0.id == id }) {
+                    out.append(YTPlaylistOption(id: id, title: YT.text(r["title"]),
+                                                saved: YT.str(r["containsSelectedVideos"]) == "ALL",
+                                                privacy: YT.str(r["privacy"]) ?? ""))
+                }
+                return
+            }
+            o.values.forEach(walk)
+        }
+        walk(data)
+        return out
+    }
+
+    /// Adds the video to a playlist, or takes it out.
+    func setSaved(_ videoId: String, in playlistId: String, _ saved: Bool) async throws {
+        let action: [String: Any] = saved
+            ? ["addedVideoId": videoId, "action": "ACTION_ADD_VIDEO"]
+            : ["removedVideoId": videoId, "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"]
+        _ = try await post("browse/edit_playlist", ["playlistId": playlistId, "actions": [action]])
+    }
+
+    /// A new playlist with this video in it.
+    func createPlaylist(_ title: String, privacy: String, with videoId: String) async throws {
+        _ = try await post("playlist/create", ["title": title, "privacyStatus": privacy, "videoIds": [videoId]])
+    }
+
+    /// Takes your like off (out of Liked videos).
+    func removeLike(_ videoId: String) async throws {
+        _ = try await post("like/removelike", ["target": ["videoId": videoId]])
     }
 
     func comments(_ token: String) async throws -> YTCommentsPage {
@@ -550,5 +589,72 @@ enum YT {
             pinned: pinned,
             byCreator: (get(author, "isCreator") as? Bool) == true
         )
+    }
+}
+
+/// One of your playlists, as the Save sheet shows it.
+struct YTPlaylistOption: Identifiable, Hashable {
+    let id: String
+    var title: String
+    var saved: Bool
+    var privacy: String
+}
+
+/// A video to save to playlists (the Save sheet).
+struct YTSaveTarget: Identifiable, Hashable {
+    let id: String
+    let title: String
+}
+
+// MARK: Scrubbing previews
+
+/// YouTube's storyboard for a video: sheets of small frames, shown above the timeline while scrubbing.
+struct YTStoryboard: Sendable {
+    let base: String
+    let level: Int
+    let width: Int
+    let height: Int
+    let count: Int
+    let columns: Int
+    let rows: Int
+    /// Milliseconds between frames (0: spread over the whole video).
+    let interval: Double
+    let name: String
+    let sigh: String
+
+    /// From the player's spec ("url|w#h#count#cols#rows#interval#name#sigh|…"): the sharpest level.
+    static func parse(_ spec: String) -> YTStoryboard? {
+        let parts = spec.components(separatedBy: "|")
+        guard parts.count >= 2 else { return nil }
+        for i in stride(from: parts.count - 1, through: 1, by: -1) {
+            let f = parts[i].components(separatedBy: "#")
+            guard f.count >= 8, let w = Int(f[0]), let h = Int(f[1]), let c = Int(f[2]), let cols = Int(f[3]),
+                  let rows = Int(f[4]), let iv = Double(f[5]), w > 0, h > 0, c > 0, cols > 0, rows > 0 else { continue }
+            return YTStoryboard(base: parts[0], level: i - 1, width: w, height: h, count: c, columns: cols, rows: rows,
+                                interval: iv, name: f[6], sigh: f[7])
+        }
+        return nil
+    }
+
+    /// The sheet and the part of it showing the moment `t`.
+    func frame(at t: Double, duration: Double) -> (url: URL, rect: CGRect)? {
+        var i = interval > 0 ? Int(t * 1000 / interval) : Int(t / max(duration, 1) * Double(count))
+        i = min(count - 1, max(0, i))
+        let perSheet = columns * rows
+        let sheet = i / perSheet, pos = i % perSheet
+        let n = name.replacingOccurrences(of: "$M", with: "\(sheet)")
+        var s = base.replacingOccurrences(of: "$L", with: "\(level)").replacingOccurrences(of: "$N", with: n)
+        s += (s.contains("?") ? "&" : "?") + "sigh=" + sigh
+        guard let url = URL(string: s) else { return nil }
+        return (url, CGRect(x: (pos % columns) * width, y: (pos / columns) * height, width: width, height: height))
+    }
+}
+
+extension YTViewer {
+    /// The video's storyboard (nil: YouTube has none, e.g. a live stream).
+    func storyboard(_ id: String) async -> YTStoryboard? {
+        guard let data = try? await post("player", ["videoId": id]) else { return nil }
+        let spec = YT.get(YT.get(YT.get(data, "storyboards"), "playerStoryboardSpecRenderer"), "spec") as? String
+        return spec.flatMap(YTStoryboard.parse)
     }
 }

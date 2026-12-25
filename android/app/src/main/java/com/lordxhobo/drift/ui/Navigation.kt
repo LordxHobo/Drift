@@ -70,7 +70,13 @@ object Nav {
 
     fun open(s: Screen) {
         UiState.showPlayer = false
-        stack.add(s)
+        val st = stack
+        // A video over another video (a suggestion, or autoplay) takes its place: back always goes to the feed.
+        if (s is Screen.YTWatch && st.last() is Screen.YTWatch) {
+            st[st.lastIndex] = s
+            return
+        }
+        st.add(s)
     }
 
     /** Back one page. False when already at the start of the tab. */
@@ -85,10 +91,18 @@ object Nav {
     fun select(t: Tab) {
         if (t == tab) {
             val st = stack
+            // YouTube's Home and Subscriptions, already at the feed: it scrolls up (or refreshes at the top).
+            if (st.size == 1 && (t == Tab.YT_HOME || t == Tab.YT_SUBS)) {
+                reselectTab = t
+                reselectCount++
+            }
             while (st.size > 1) st.removeAt(st.lastIndex)
         }
         tab = t
     }
+
+    var reselectTab by mutableStateOf<Tab?>(null)
+    var reselectCount by mutableStateOf(0)
 }
 
 /** What's open over the pages: the player, the queue, a song's menu, dialogs. */
