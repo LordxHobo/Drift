@@ -428,7 +428,7 @@ fun RTAutoplaySwitch() {
             .clickable(
                 interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
-            ) { com.lordxhobo.drift.youtube.YTViewer.setAutoplay(!on) },
+            ) { com.lordxhobo.drift.youtube.YTViewer.changeAutoplay(!on) },
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         androidx.compose.foundation.layout.Box(

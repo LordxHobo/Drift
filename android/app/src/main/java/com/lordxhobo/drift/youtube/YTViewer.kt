@@ -90,7 +90,7 @@ object YTViewer {
     var autoplay by mutableStateOf(true)
         private set
 
-    fun setAutoplay(value: Boolean) {
+    fun changeAutoplay(value: Boolean) {
         autoplay = value
         if (::prefs.isInitialized) prefs.edit().putBoolean("autoplay", value).apply()
     }
