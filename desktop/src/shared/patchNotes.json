@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 91,
+      "date": "2026-12-25",
+      "title": "A tidier floating video",
+      "notes": [
+        {
+          "text": "The floating video snaps to the nearest corner when you let go. Flick it to send it to a corner.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "The picture inside the floating video no longer trails behind or shifts while you move it.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 90,
       "date": "2026-12-25",
       "title": "Videos start smoothly",

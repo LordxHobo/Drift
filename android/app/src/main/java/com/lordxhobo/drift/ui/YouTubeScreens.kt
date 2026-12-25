@@ -135,6 +135,8 @@ import com.lordxhobo.drift.youtube.YTVideo
 import com.lordxhobo.drift.youtube.YTVideoDetails
 import com.lordxhobo.drift.youtube.YTViewer
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 
 /** YouTube mode's color (Drift's own accent stays for music). */
 val YTRed = Color(0xFFFF0033)
@@ -1391,6 +1393,15 @@ fun YTPictureInPicture() {
             y = y.coerceIn(margin, (screenH - margin - hh).coerceAtLeast(margin))
         }
         clamp()
+        val snapScope = rememberCoroutineScope()
+        // Let go: it glides to the nearest corner.
+        fun snap() {
+            val hh = w * 9f / 16f
+            val tx = if (x + w / 2 > screenW / 2) screenW - margin - w else margin
+            val ty = if (y + hh / 2 > screenH / 2) screenH - margin - hh else margin
+            snapScope.launch { androidx.compose.animation.core.animate(x, tx, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> x = v } }
+            snapScope.launch { androidx.compose.animation.core.animate(y, ty, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> y = v } }
+        }
         Box(
             Modifier
                 .offset { IntOffset(x.toInt(), y.toInt()) }
@@ -1408,7 +1419,16 @@ fun YTPictureInPicture() {
                         clamp()
                     }
                 }
-                .pointerInput(t.id) { detectTapGestures(onTap = { Nav.open(Screen.YTWatch(t.id)) }) },
+                .pointerInput(t.id) { detectTapGestures(onTap = { Nav.open(Screen.YTWatch(t.id)) }) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                        } while (e.changes.any { it.pressed })
+                        snap()
+                    }
+                },
         ) {
             PiPVideo()
             // Until the picture is there: its thumbnail (not a black box).

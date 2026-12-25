@@ -63,7 +63,9 @@ final class YTWebPlayer {
         content.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.add(bridge, name: "drift")
         config.userContentController = content
-        web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180), configuration: config)
+        web = YTPlayerWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 180), configuration: config)
+        // The page never makes room for the notch or home bar: the video fills its box wherever it is.
+        web.setMinimumViewportInset(.zero, maximumViewportInset: .zero)
         web.customUserAgent = YTViewer.signInUA
         web.isOpaque = false
         web.backgroundColor = .black
@@ -653,6 +655,12 @@ final class YTWebPlayer {
             MainActor.assumeIsolated { owner?.reportError("The video stopped") }
         }
     }
+}
+
+/// The player's web view, with no safe area of its own: otherwise, as the floating video moved near the top
+/// or bottom of the screen, the page shifted the video inside its box (and lagged behind while dragging).
+final class YTPlayerWebView: WKWebView {
+    override var safeAreaInsets: UIEdgeInsets { .zero }
 }
 
 /// Where the video is shown: the watch page, the floating video or full screen take it in turns (the last

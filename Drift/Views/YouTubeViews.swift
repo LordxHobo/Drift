@@ -1592,7 +1592,8 @@ extension EnvironmentValues {
 struct YTPictureInPicture: View {
     let track: Track
     var open: () -> Void
-    @State private var center: CGPoint?
+    /// The corner it sits in (it snaps to the nearest one when let go).
+    @State private var corner = Corner.bottomRight
     @State private var drag: CGSize = .zero
     @State private var width: CGFloat?
     @State private var resize: CGFloat = 0
@@ -1613,7 +1614,9 @@ struct YTPictureInPicture: View {
             let h = w * 9 / 16
             let top = margin + h / 2
             let bottom = geo.size.height - ui.bottomInset - margin - h / 2
-            let home = center ?? CGPoint(x: geo.size.width - margin - w / 2, y: bottom)
+            let left = margin + w / 2
+            let right = geo.size.width - margin - w / 2
+            let home = CGPoint(x: corner.right ? right : left, y: corner.bottom ? bottom : top)
             let clamp = { (p: CGPoint) in
                 CGPoint(x: min(geo.size.width - margin - w / 2, max(margin + w / 2, p.x)), y: min(bottom, max(top, p.y)))
             }
@@ -1686,8 +1689,12 @@ struct YTPictureInPicture: View {
             .gesture(DragGesture()
                 .onChanged { v in drag = v.translation }
                 .onEnded { v in
-                    center = clamp(CGPoint(x: home.x + v.translation.width, y: home.y + v.translation.height))
-                    drag = .zero
+                    // Where it was heading (a flick carries it), then the nearest corner.
+                    let end = CGPoint(x: home.x + v.predictedEndTranslation.width, y: home.y + v.predictedEndTranslation.height)
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                        corner = Corner(right: end.x > geo.size.width / 2, bottom: end.y > (top + bottom) / 2)
+                        drag = .zero
+                    }
                 })
             .simultaneousGesture(MagnifyGesture()
                 .onChanged { v in pinch = v.magnification }
@@ -1699,6 +1706,13 @@ struct YTPictureInPicture: View {
         }
         .ignoresSafeArea(.keyboard)
     }
+}
+
+/// The four corners the floating video snaps to.
+private struct Corner: Equatable {
+    var right: Bool
+    var bottom: Bool
+    static let bottomRight = Corner(right: true, bottom: true)
 }
 
 /// The picture itself (the same player as the watch page, nothing loads twice).
