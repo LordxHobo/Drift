@@ -28,6 +28,8 @@ sealed interface Screen {
     data class Folder(val id: String) : Screen
     data class EditPlaylist(val id: String) : Screen
     data class EditSongs(val id: String) : Screen
+    /** Split by genre (`id` null: Liked songs). */
+    data class GenreSplit(val id: String?) : Screen
     data object Friends : Screen
     data object Stats : Screen
     data object Notifications : Screen

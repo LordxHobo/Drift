@@ -272,11 +272,21 @@ fun PlaylistScreen(id: String?) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { BackBar() }
+                if (p == null && tracks.isNotEmpty()) {
+                    // Liked songs: just the genre split.
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Liked songs options", tint = DriftColors.text) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Split by genre") }, onClick = { menu = false; Nav.open(Screen.GenreSplit(null)) })
+                        }
+                    }
+                }
                 if (p != null) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Playlist options", tint = DriftColors.text) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Edit playlist") }, onClick = { menu = false; Nav.open(Screen.EditPlaylist(p.id)) })
+                            if (p.tracks.any { it.podcast != true }) DropdownMenuItem(text = { Text("Split by genre") }, onClick = { menu = false; Nav.open(Screen.GenreSplit(p.id)) })
                             if (p.tracks.isNotEmpty()) DropdownMenuItem(text = { Text("Edit songs") }, onClick = { menu = false; Nav.open(Screen.EditSongs(p.id)) })
                             val c = p.collab
                             val mine = c == null || c.owner == Social.me?.id
