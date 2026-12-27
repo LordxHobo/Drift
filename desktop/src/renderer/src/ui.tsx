@@ -4,6 +4,7 @@ import type { Playlist, Track } from '@shared/types'
 import { Icon } from './icons'
 import { DownloadMark, downloadMenuItem, useDownloadSets } from './downloads'
 import { editPlaylist } from './views/editPlaylist'
+import { splitByGenre } from './views/genreSplit'
 import { openReplace } from './views/replace'
 import { openCollab } from './views/collab'
 import { openInvite } from './views/invite'
@@ -605,6 +606,7 @@ export function playlistMenu(p: Playlist): MenuItem[] {
     { label: '', separator: true },
     { label: 'Edit details…', icon: 'edit', action: () => editPlaylist(p.id) },
     moveToFolderItem(p),
+    ...(p.tracks.some((t) => !t.podcast) ? [{ label: 'Split by genre…', icon: 'grid', action: () => splitByGenre(p.name, p.tracks) }] : []),
     ...(p.isAlbum
       ? []
       : [{ label: p.collab ? 'Collaborators…' : 'Make collaborative…', icon: 'person', action: () => openCollab(p.id) }]),

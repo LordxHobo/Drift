@@ -134,6 +134,7 @@ final class GenreSplitter {
         processed = 0
         verdicts = [:]
         let lookups = GenreLookups()
+        let known = Self.cache
         // A few at a time (Deezer is quick; MusicBrainz paces itself to one request a second).
         await withTaskGroup(of: (String, GenreVerdict?).self) { group in
             var next = 0
@@ -141,7 +142,7 @@ final class GenreSplitter {
                 guard next < songs.count else { return }
                 let t = songs[next]
                 next += 1
-                if let cached = Self.cache[t.id], cached.checked > Date().addingTimeInterval(-60 * 86400) {
+                if let cached = known[t.id], cached.checked > Date().addingTimeInterval(-60 * 86400) {
                     group.addTask { (t.id, cached) }
                 } else {
                     group.addTask { (t.id, await lookups.verdict(title: t.title, artist: t.artist, duration: t.duration)) }

@@ -9,6 +9,7 @@ import { allSongs, artwork, formatTotal, plural, resized } from '../util'
 import { CollectionHeader, FilterField, filterTracks, useMusic } from './common'
 import { formatBytes } from '../downloads'
 import { editPlaylist } from './editPlaylist'
+import { splitByGenre } from './genreSplit'
 import { Icon } from '../icons'
 import { sortTracks, useSort } from '../sort'
 import { collabNames, openCollab } from './collab'
@@ -123,6 +124,7 @@ export function LikedPage(): JSX.Element {
         tracks={playOrder}
         context={{ kind: 'liked', id: 'liked', name: 'Liked songs' }}
         downloadKey="liked"
+        onMore={lib.liked.length ? (e) => openMenu(e, [{ label: 'Split by genre…', icon: 'grid', action: () => splitByGenre('Liked songs', lib.liked) }]) : undefined}
         filter={lib.liked.length > 8 ? <FilterField value={filter} onChange={setFilter} placeholder="Find in Liked songs" /> : null}
       />
       <TrackList

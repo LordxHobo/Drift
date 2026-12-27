@@ -2,6 +2,7 @@
 // same JSON as the phone app, so they sync both ways without conversion.
 import type { PlayRecord } from './stats'
 import type { RemoteCommand, RemoteDevice, RemoteState } from './remote'
+import type { BroadGenre, GenreVerdict } from './genres'
 
 /** A song (backed by a YouTube video ID). Unknown fields from the phone are kept as they are. */
 export interface Track {
@@ -703,12 +704,19 @@ export interface DriftApi {
   /** A comment's replies, a page at a time. */
   ytReplies(commentId: string, more?: string): Promise<{ comments: YTComment[]; more: string | null }>
 
+  /** Split by genre: each song's verdict (progress comes as 'genres' events). */
+  genreLookUp(tracks: Track[]): Promise<Record<string, GenreVerdict>>
+  /** The genres an earlier split of this playlist made playlists for. */
+  genreExisting(source: string): Promise<BroadGenre[]>
+  /** Creates (or updates) the genre playlists in the Genres folder; how many. */
+  genreSave(source: string, groups: Partial<Record<BroadGenre, Track[]>>): Promise<number>
+
   updateState(): Promise<UpdateState>
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>
 }
 
-export type DriftEvent = 'library' | 'settings' | 'account' | 'pairing' | 'media' | 'update' | 'import' | 'downloads' | 'me' | 'podcasts' | 'connections' | 'notifications' | 'openNotice' | 'jam' | 'jamEnded' | 'jamInvite' | 'remoteCommand' | 'inbox' | 'openInbox' | 'youtube'
+export type DriftEvent = 'library' | 'settings' | 'account' | 'pairing' | 'media' | 'update' | 'import' | 'downloads' | 'me' | 'podcasts' | 'connections' | 'notifications' | 'openNotice' | 'jam' | 'jamEnded' | 'jamInvite' | 'remoteCommand' | 'inbox' | 'openInbox' | 'youtube' | 'genres'
 
 export const apiMethods: (keyof DriftApi)[] = [
   'appInfo', 'search', 'suggestions', 'artist', 'findArtist', 'album', 'findAlbum', 'discography', 'radio',
@@ -722,7 +730,7 @@ export const apiMethods: (keyof DriftApi)[] = [
   'me', 'friends', 'users', 'followers', 'user', 'searchUsers', 'followUser', 'sharedPlaylists', 'sharedPlaylistTracks',
   'setShareActivity', 'setAllowInvites', 'jamInvite', 'jamInviteAnswered', 'sendSong', 'inbox', 'refreshInbox', 'inboxSeen', 'inboxClear', 'setAllowSongs', 'usernameAvailable', 'updateProfile', 'setPrivateSession', 'playerState', 'connections', 'setOrbitToken', 'testOrbit',
   'podcasts', 'searchPodcasts', 'searchShows', 'channelPodcasts', 'channelEpisodes', 'followChannel', 'refreshPodcasts', 'episodeProgress', 'markPlayed',
-  'videoFromLink', 'skipSegments',
+  'videoFromLink', 'skipSegments', 'genreLookUp', 'genreExisting', 'genreSave',
   'ytSignIn', 'ytSignOut', 'ytAccount', 'ytFeed', 'ytChannels', 'ytSearch', 'ytChannelVideos', 'ytVideo', 'ytSubscribe', 'ytLike', 'ytWatchLater', 'ytComments', 'ytPostComment', 'ytReplies'
 ]
 
