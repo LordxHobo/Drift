@@ -143,6 +143,7 @@ private fun Page(screen: Screen) {
         Screen.LinkComputer -> LinkComputerScreen()
         Screen.Storage -> StorageScreen()
         is Screen.Import -> ImportScreen(screen.link)
+        is Screen.GenreSplit -> GenreSplitScreen(screen.id)
         is Screen.Folder -> FolderScreen(screen.id)
         Screen.Friends -> FriendsScreen()
         Screen.Stats -> StatsScreen()

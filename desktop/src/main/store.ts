@@ -194,6 +194,19 @@ export function addToPlaylist(id: string, tracks: Track[], keepDates = false): v
   save()
 }
 
+/** Sets a playlist's songs (a genre split updating its own playlists). Songs it already had keep their date. */
+export function setPlaylistTracks(id: string, tracks: Track[]): void {
+  const p = playlist(id)
+  if (!p) return
+  const dates = new Map(p.tracks.map((t) => [t.id, t.added ?? null]))
+  const seen = new Set<string>()
+  const now = nowApple()
+  p.tracks = tracks
+    .filter((t) => !seen.has(t.id) && !!seen.add(t.id))
+    .map((t) => ({ ...clean(t), added: dates.get(t.id) ?? t.added ?? now }))
+  save()
+}
+
 export function removeFromPlaylist(id: string, indexes: number[]): void {
   const p = playlist(id)
   if (!p) return

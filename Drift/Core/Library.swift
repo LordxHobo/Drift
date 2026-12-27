@@ -225,6 +225,19 @@ final class Library {
         save()
     }
 
+    /// Sets a playlist's songs (a genre split updating its own playlists). Songs it already had keep their date.
+    func setTracks(_ tracks: [Track], in id: UUID) {
+        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
+        let dates = Dictionary(playlists[i].tracks.map { ($0.id, $0.added) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        playlists[i].tracks = tracks.filter { seen.insert($0.id).inserted }.map { t in
+            var t = t
+            t.added = dates[t.id] ?? t.added ?? Date()
+            return t
+        }
+        save()
+    }
+
     func rename(_ id: UUID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let i = playlists.firstIndex(where: { $0.id == id }) else { return }

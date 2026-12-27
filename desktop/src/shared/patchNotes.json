@@ -2,6 +2,33 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 92,
+      "date": "2026-12-27",
+      "title": "Split by genre",
+      "notes": [
+        {
+          "text": "Split a playlist or your Liked songs by genre: Hip-Hop, Pop, Rock, Metal, Alternative, Electronic, R&B & Soul, Jazz, Blues, Classical, Country, Folk & Acoustic, Latin, Reggae and Soundtrack.",
+          "platforms": ["ios", "android", "desktop"]
+        },
+        {
+          "text": "Every song is looked up in both Deezer and MusicBrainz, and the two vote, so one wrong tag doesn't decide. A big playlist takes a minute or two the first time; songs looked up before are instant.",
+          "platforms": ["ios", "android", "desktop"]
+        },
+        {
+          "text": "Before anything is made, you review the result: move songs to another genre or leave them out. Songs the sources disagreed on show both answers.",
+          "platforms": ["ios", "android", "desktop"]
+        },
+        {
+          "text": "The genre playlists go in a Genres folder, named “Playlist · Genre”. Your other playlists are never changed, and splitting again only updates these.",
+          "platforms": ["ios", "android", "desktop"]
+        },
+        {
+          "text": "On playlists and Liked songs, the new ⋯ button has Split by genre. Collaborators moved into the same menu.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 91,
       "date": "2026-12-25",
       "title": "A tidier floating video",

@@ -14,6 +14,7 @@ import { SongPage } from './views/details'
 import { SettingsPage } from './views/settings'
 import { ImportDialog } from './views/import'
 import { EditPlaylistDialog } from './views/editPlaylist'
+import { GenreSplitDialog } from './views/genreSplit'
 import { ReplaceDialog } from './views/replace'
 import { ReportDialog } from './views/report'
 import { CollabDialog } from './views/collab'
@@ -194,6 +195,7 @@ export function App(): JSX.Element {
         <ContextMenu />
         <ImportDialog />
         <EditPlaylistDialog />
+        <GenreSplitDialog />
         <ReplaceDialog />
         <ReportDialog />
         <CollabDialog />
@@ -231,6 +233,7 @@ export function App(): JSX.Element {
       <ContextMenu />
       <ImportDialog />
       <EditPlaylistDialog />
+        <GenreSplitDialog />
       <ReplaceDialog />
       <ReportDialog />
       <CollabDialog />

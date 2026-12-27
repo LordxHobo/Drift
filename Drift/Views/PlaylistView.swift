@@ -17,6 +17,7 @@ struct PlaylistView: View {
     @State private var showSortSheet = false
     /// The Collaborators sheet.
     @State private var showCollab = false
+    @State private var splitting = false
     private var library: Library { .shared }
     private var player: Player { .shared }
     private var downloads: DownloadManager { .shared }
@@ -136,12 +137,23 @@ struct PlaylistView: View {
             if Theme.isMusic, kind != .downloads {
                 ToolbarItem(placement: .topBarTrailing) { downloadButton(tracks) }
             }
-            if case .playlist(let id) = kind, library.playlist(id)?.isAlbum != true {
+            if kind != .downloads {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showCollab = true } label: {
-                        Image(systemName: library.playlist(id)?.collab != nil ? "person.2.fill" : "person.badge.plus")
+                    Menu {
+                        Button { splitting = true } label: {
+                            Label("Split by genre", systemImage: "square.split.2x2")
+                        }
+                        .disabled(tracks.allSatisfy(\.isEpisode))
+                        if case .playlist(let id) = kind, library.playlist(id)?.isAlbum != true {
+                            Button { showCollab = true } label: {
+                                Label(library.playlist(id)?.collab != nil ? "Collaborators" : "Make collaborative",
+                                      systemImage: library.playlist(id)?.collab != nil ? "person.2.fill" : "person.badge.plus")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel(library.playlist(id)?.collab != nil ? "Collaborators" : "Make collaborative")
+                    .accessibilityLabel("More")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -157,6 +169,9 @@ struct PlaylistView: View {
         }
         .sheet(item: $editing) { p in
             EditPlaylistView(playlist: p)
+        }
+        .sheet(isPresented: $splitting) {
+            GenreSplitView(source: title, tracks: tracks)
         }
         .sheet(isPresented: $showCollab) {
             if case .playlist(let id) = kind { CollabSheet(playlistID: id) }

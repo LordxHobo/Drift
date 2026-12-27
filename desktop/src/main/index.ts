@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { DriftApi } from '@shared/types'
 import { apiMethods } from '@shared/types'
 import * as store from './store'
+import * as genres from './genres'
 import * as yt from './ytmusic'
 import * as account from './account'
 import { handleStream, prefetch, prepare, videoQualities } from './stream'
@@ -189,6 +190,9 @@ const api: DriftApi = {
   updatePlaylist: async (id, change) => store.updatePlaylist(id, change),
   deletePlaylist: async (id) => store.deletePlaylist(id),
   createFolder: async (name, ids) => store.createFolder(name, ids),
+  genreLookUp: (tracks) => genres.lookUp(tracks),
+  genreExisting: async (source) => genres.existing(source),
+  genreSave: async (source, groups) => genres.save(source, groups),
   listened: async (t, key, secs) => plays.listened(t, key, secs),
   listeningHistory: () => plays.everything(),
   remoteState: async (s) => remote.setState(s),
