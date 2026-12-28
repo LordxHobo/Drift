@@ -690,6 +690,20 @@ final class YTWebPlayer {
   const skipButtons = '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-skip-button-slot button, .ytp-ad-overlay-close-button';
 
   let lastT = -1;
+  // YouTube's page now rewrites its own address a moment after the video starts (adding its own parameters)
+  // and reloads its player, which started the video over. So the video waits, paused and silent, until the
+  // page has settled: that rewrite has happened, or 2 s went by after the video loaded without one.
+  const pageAt = location.pathname + location.search;
+  let firstLoad = 0;
+  let settled = false;
+  document.addEventListener('loadstart', (e) => { if (e.target && e.target.tagName === 'VIDEO' && !firstLoad) firstLoad = Date.now() }, true);
+  const isSettled = () => {
+    if (settled) return true;
+    if (location.pathname + location.search !== pageAt) settled = true;
+    else if (firstLoad && Date.now() - firstLoad > 2000) settled = true;
+    if (settled) post({ k: 'log', m: 'page settled' + (location.pathname + location.search !== pageAt ? ' (address rewritten)' : '') });
+    return settled;
+  };
   const tick = () => {
     addStyle();
     const v = video();
@@ -718,6 +732,13 @@ final class YTWebPlayer {
     }
     adNow = ad;
     if (!v) { post({ k: 'state', v: id(), t: 0, d: 0, playing: false, buffering: true, ended: false, ad: ad, error: '' }); return }
+    if (!ad && !isSettled()) {
+      // Waiting for the page to settle (above): loading, not playing yet.
+      if (!v.paused) v.pause();
+      v.muted = true;
+      post({ k: 'state', v: id(), t: -1, d: 0, playing: false, buffering: true, ended: false, ad: false, error: '', level: -1, fx: false });
+      return;
+    }
     if (!ad) {
       if (v.muted) v.muted = false;
       if (v.playbackRate !== rate) v.playbackRate = rate;

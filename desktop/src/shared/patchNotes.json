@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 97,
+      "date": "2026-12-28",
+      "title": "Videos start once",
+      "notes": [
+        {
+          "text": "Videos no longer start over a second in. YouTube's page rewrites its own address after it opens and reloads the video; Drift now waits that moment out before the video plays.",
+          "platforms": ["ios", "android"]
+        }
+      ]
+    },
+    {
       "id": 96,
       "date": "2026-12-28",
       "title": "Videos keep playing",
