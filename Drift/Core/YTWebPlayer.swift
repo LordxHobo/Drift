@@ -119,7 +119,7 @@ final class YTWebPlayer {
             var hash = "drift-at=\(Int(at))&drift-q=\(h)"
             if !autoplay { hash += "&drift-paused" }
             if self.processingBroken { hash += "&drift-nofx" }
-            guard let url = URL(string: "https://m.youtube.com/watch?v=\(id)#\(hash)") else { return }
+            guard let url = URL(string: "https://m.youtube.com/watch?v=\(id)&ra=m#\(hash)") else { return }
             // The one playing stops now, not when the new page is in.
             self.run("__drift.pause()")
             self.web.load(URLRequest(url: url))
@@ -753,6 +753,18 @@ final class YTWebPlayer {
     loudest = -1;
   };
   setInterval(tick, 250);
+  // If YouTube's page reloads its player partway through (it rewrites the page's address now and then), the
+  // video goes back to where it was instead of starting over.
+  let lastGood = 0;
+  let resumeAt = 0;
+  setInterval(() => { const v = video(); if (v && !isAd() && !v.paused && v.currentTime > 0) lastGood = v.currentTime }, 500);
+  document.addEventListener('emptied', (e) => { if (e.target && e.target.tagName === 'VIDEO' && lastGood > 3) resumeAt = lastGood }, true);
+  document.addEventListener('loadedmetadata', (e) => {
+    const v = e.target;
+    if (!v || v.tagName !== 'VIDEO' || resumeAt <= 0 || isAd()) return;
+    try { v.currentTime = resumeAt } catch (err) {}
+    resumeAt = 0;
+  }, true);
   // For Drift's Playback log: the video element starting over, changing source, or failing; the page moving.
   const plog = (m) => post({ k: 'log', m: m });
   plog('script in ' + location.pathname + location.search.slice(0, 20));

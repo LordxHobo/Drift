@@ -165,7 +165,7 @@ object YTWeb {
                 val hash = "drift-at=" + atMs / 1000 + "&drift-q=" + h + (if (autoplay) "" else "&drift-paused") + (if (processingBroken) "&drift-nofx" else "")
                 // The one playing stops now, not when the new page is in.
                 run("__drift.pause()")
-                view.loadUrl("https://m.youtube.com/watch?v=" + id + "#" + hash)
+                view.loadUrl("https://m.youtube.com/watch?v=" + id + "&ra=m#" + hash)
             }
         }
         // (Switching videos inside the page already loaded turned out slower on YouTube's real page: a fresh one.)
@@ -763,6 +763,18 @@ object YTWeb {
     loudest = -1;
   };
   setInterval(tick, 250);
+  // If YouTube's page reloads its player partway through (it rewrites the page's address now and then), the
+  // video goes back to where it was instead of starting over.
+  let lastGood = 0;
+  let resumeAt = 0;
+  setInterval(() => { const v = video(); if (v && !isAd() && !v.paused && v.currentTime > 0) lastGood = v.currentTime }, 500);
+  document.addEventListener('emptied', (e) => { if (e.target && e.target.tagName === 'VIDEO' && lastGood > 3) resumeAt = lastGood }, true);
+  document.addEventListener('loadedmetadata', (e) => {
+    const v = e.target;
+    if (!v || v.tagName !== 'VIDEO' || resumeAt <= 0 || isAd()) return;
+    try { v.currentTime = resumeAt } catch (err) {}
+    resumeAt = 0;
+  }, true);
   document.addEventListener('ended', (e) => { if (e.target && e.target.tagName === 'VIDEO' && !isAd()) { want = false; tick() } }, true);
   document.addEventListener('playing', () => tick(), true);
   document.addEventListener('pause', () => tick(), true);

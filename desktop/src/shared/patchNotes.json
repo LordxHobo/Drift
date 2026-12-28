@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 96,
+      "date": "2026-12-28",
+      "title": "Videos keep playing",
+      "notes": [
+        {
+          "text": "Fixed videos starting over a second in. YouTube's page was rewriting its own address and reloading the video; Drift now opens videos the way YouTube wants.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "If YouTube's player ever reloads in the middle of a video, it picks up where you were instead of starting over.",
+          "platforms": ["ios", "android"]
+        }
+      ]
+    },
+    {
       "id": 95,
       "date": "2026-12-28",
       "title": "Playback log",
