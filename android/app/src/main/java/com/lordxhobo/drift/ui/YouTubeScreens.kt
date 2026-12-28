@@ -127,6 +127,7 @@ import com.lordxhobo.drift.playback.Downloads
 import com.lordxhobo.drift.playback.Playback
 import com.lordxhobo.drift.youtube.YTStoryboard
 import com.lordxhobo.drift.playback.Skipping
+import com.lordxhobo.drift.playback.YTWeb
 import com.lordxhobo.drift.social.Inbox
 import com.lordxhobo.drift.social.Social
 import com.lordxhobo.drift.youtube.YTChannel
@@ -1035,7 +1036,7 @@ private fun YTPlayer(t: Track, fullScreen: Boolean = false, onClose: (() -> Unit
                     PlainIcon(Icons.Filled.PictureInPictureAlt, "Picture in picture", 24.dp) { enterSystemPiP(ctx) }
                     Spacer(Modifier.width(14.dp))
                 }
-                VideoQualityButton(t)
+                if (YTWeb.active && Playback.current?.id == t.id) YTSettingsButton() else VideoQualityButton(t)
             }
             // Bottom: the time and full screen, then the scrubber.
             Column(
@@ -1497,4 +1498,59 @@ internal fun PiPVideo() {
         }
     }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+}
+
+
+/** The video's settings, like YouTube's gear: quality, captions (a language, a translation, or off) and speed. */
+@Composable
+private fun YTSettingsButton() {
+    var page by remember { mutableStateOf<String?>(null) }
+    val c = YTWeb.captions
+    LaunchedEffect(page) { if (page != null && (c == null || c.tracks.isEmpty())) YTWeb.readCaptions() }
+    fun check(on: Boolean, label: String) = if (on) "✓  $label" else label
+    fun speedName(s: Float) = if (s == 1f) "Normal" else (if (s == s.toInt().toFloat()) "${s.toInt()}×" else "${s}×")
+    val captionName = when {
+        c == null || c.current.isEmpty() -> "Off"
+        c.translated.isNotEmpty() -> c.translations.firstOrNull { it.first == c.translated }?.second ?: c.translated
+        else -> c.tracks.firstOrNull { it.code == c.current }?.name ?: c.current
+    }
+    Box {
+        PlainIcon(Icons.Filled.Settings, "Video settings", 22.dp) { page = "main" }
+        DropdownMenu(expanded = page != null, onDismissRequest = { page = null }) {
+            when (page) {
+                "quality" -> {
+                    val offered = YTWeb.heights.ifEmpty { listOf(360, 480, 720, 1080) }
+                    for (h in offered.reversed()) {
+                        DropdownMenuItem(text = { Text(check(h == YTWeb.height, "${h}p")) }, onClick = { page = null; YTWeb.choose(h) })
+                    }
+                }
+                "speed" -> for (sp in listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) {
+                    DropdownMenuItem(text = { Text(check(sp == YTWeb.videoSpeed, speedName(sp))) }, onClick = { page = null; YTWeb.setVideoSpeed(sp) })
+                }
+                "captions" -> {
+                    DropdownMenuItem(text = { Text(check(c == null || c.current.isEmpty(), "Off")) }, onClick = { page = null; YTWeb.setCaptions(null) })
+                    if (c != null && c.tracks.isNotEmpty()) {
+                        for (tr in c.tracks) {
+                            val name = if (tr.kind == "asr") "${tr.name} (auto-generated)" else tr.name
+                            DropdownMenuItem(text = { Text(check(c.current == tr.code && c.translated.isEmpty(), name)) }, onClick = { page = null; YTWeb.setCaptions(tr) })
+                        }
+                        if (c.translations.isNotEmpty()) DropdownMenuItem(text = { Text("Auto-translate  ›") }, onClick = { page = "translate" })
+                    } else {
+                        DropdownMenuItem(text = { Text(if (c == null) "Looking for captions…" else "No captions for this video") }, onClick = { YTWeb.readCaptions() }, enabled = c != null)
+                    }
+                }
+                "translate" -> if (c != null) {
+                    val source = c.tracks.firstOrNull { it.code == c.current } ?: c.tracks.firstOrNull { it.kind != "asr" } ?: c.tracks.firstOrNull()
+                    for ((code, name) in c.translations) {
+                        DropdownMenuItem(text = { Text(check(c.translated == code, name)) }, onClick = { page = null; YTWeb.setCaptions(source, code) })
+                    }
+                }
+                else -> {
+                    DropdownMenuItem(text = { Text("Quality · ${YTWeb.height?.let { "${it}p" } ?: "Auto"}  ›") }, onClick = { page = "quality" })
+                    DropdownMenuItem(text = { Text("Captions · $captionName  ›") }, onClick = { page = "captions" })
+                    DropdownMenuItem(text = { Text("Playback speed · ${speedName(YTWeb.videoSpeed)}  ›") }, onClick = { page = "speed" })
+                }
+            }
+        }
+    }
 }

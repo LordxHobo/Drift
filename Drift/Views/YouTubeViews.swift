@@ -1167,8 +1167,13 @@ private struct YTPlayerView: View {
                             }
                             .accessibilityLabel(VideoPiP.shared.active ? "Stop picture in picture" : "Picture in picture")
                         }
-                        VideoQualityMenu(track: track)
-                            .simultaneousGesture(TapGesture().onEnded { poke += 1 })
+                        if player.webActive {
+                            YTVideoSettingsMenu()
+                                .simultaneousGesture(TapGesture().onEnded { poke += 1 })
+                        } else {
+                            VideoQualityMenu(track: track)
+                                .simultaneousGesture(TapGesture().onEnded { poke += 1 })
+                        }
                     }
                     .padding(.horizontal, fullScreen ? 28 : 14)
                     .padding(.top, fullScreen ? 16 : 8)
@@ -1766,5 +1771,90 @@ private struct YTFullScreen: View {
         .persistentSystemOverlays(.hidden)
         .onAppear { Orientation.enterFullScreen() }
         .onDisappear { Orientation.leaveFullScreen() }
+    }
+}
+
+
+/// The video's settings, like YouTube's gear: quality, captions (a language, a translation, or off) and speed.
+struct YTVideoSettingsMenu: View {
+    private var web: YTWebPlayer { .shared }
+    private var player: Player { .shared }
+    private static let speeds: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    var body: some View {
+        Menu {
+            Menu {
+                let offered = web.heights.isEmpty ? [1080, 720, 480, 360] : web.heights
+                ForEach(offered.reversed(), id: \.self) { h in
+                    Button { web.choose(h) } label: {
+                        if h == web.height { Label(EpisodeVideoView.label(h), systemImage: "checkmark") } else { Text(EpisodeVideoView.label(h)) }
+                    }
+                }
+            } label: {
+                Label("Quality · \(web.height.map(EpisodeVideoView.label) ?? "Auto")", systemImage: "slider.horizontal.3")
+            }
+            captionsMenu
+            Menu {
+                ForEach(Self.speeds, id: \.self) { s in
+                    Button { player.setVideoSpeed(s) } label: {
+                        if s == player.videoSpeed { Label(Self.speedName(s), systemImage: "checkmark") } else { Text(Self.speedName(s)) }
+                    }
+                }
+            } label: {
+                Label("Playback speed · \(Self.speedName(player.videoSpeed))", systemImage: "gauge.with.dots.needle.50percent")
+            }
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 4)
+                .frame(minWidth: 36, minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .onAppear { if web.captions == nil || web.captions?.tracks.isEmpty == true { web.readCaptions() } }
+        .accessibilityLabel("Video settings")
+    }
+
+    @ViewBuilder private var captionsMenu: some View {
+        let c = web.captions
+        Menu {
+            Button { web.setCaptions(nil) } label: {
+                if (c?.current ?? "").isEmpty { Label("Off", systemImage: "checkmark") } else { Text("Off") }
+            }
+            if let c, !c.tracks.isEmpty {
+                ForEach(c.tracks, id: \.self) { t in
+                    Button { web.setCaptions(t) } label: {
+                        let name = t.kind == "asr" ? "\(t.name) (auto-generated)" : t.name
+                        if c.current == t.code && c.translated.isEmpty { Label(name, systemImage: "checkmark") } else { Text(name) }
+                    }
+                }
+                if !c.translations.isEmpty, let source = c.tracks.first(where: { $0.code == c.current }) ?? c.tracks.first(where: { $0.kind != "asr" }) ?? c.tracks.first {
+                    Menu {
+                        ForEach(c.translations, id: \.self) { l in
+                            Button { web.setCaptions(source, translate: l.code) } label: {
+                                if c.translated == l.code { Label(l.name, systemImage: "checkmark") } else { Text(l.name) }
+                            }
+                        }
+                    } label: {
+                        Label(c.translated.isEmpty ? "Auto-translate" : "Auto-translate · \(c.translations.first { $0.code == c.translated }?.name ?? c.translated)",
+                              systemImage: "globe")
+                    }
+                }
+            } else {
+                Text(c == nil ? "Looking for captions…" : "No captions for this video")
+            }
+        } label: {
+            Label("Captions · \(captionName(c))", systemImage: "captions.bubble")
+        }
+    }
+
+    private func captionName(_ c: YTCaptions?) -> String {
+        guard let c, !c.current.isEmpty else { return "Off" }
+        if !c.translated.isEmpty { return c.translations.first { $0.code == c.translated }?.name ?? c.translated }
+        return c.tracks.first { $0.code == c.current }?.name ?? c.current
+    }
+
+    private static func speedName(_ s: Double) -> String {
+        s == 1 ? "Normal" : (s == s.rounded() ? String(format: "%.0f×", s) : String(format: "%g×", s))
     }
 }

@@ -35,6 +35,8 @@ final class YTWebPlayer {
 
     /// The qualities YouTube offers for it (heights), and the one asked for.
     private(set) var heights: [Int] = []
+    /// The video's captions as YouTube's player offers them (nil until read).
+    private(set) var captions: YTCaptions?
     private(set) var height: Int?
 
     /// What the player hears: new state, the end, or a video YouTube's player couldn't play.
@@ -103,7 +105,9 @@ final class YTWebPlayer {
         heights = []
         endedReported = false
         errorReported = false
+        errorSince = nil
         qualitySet = false
+        captions = nil
         loadedAt = Date()
         // The quality is set before it starts (changing it while playing makes YouTube's player start over).
         let h = music ? 144 : AppSettings.shared.dataSaver ? 360 : min(AppSettings.shared.videoQuality, 2160)
@@ -212,9 +216,13 @@ final class YTWebPlayer {
         web.evaluateJavaScript("window.__drift && \(js)", completionHandler: nil)
     }
 
+    @ObservationIgnored private var errorSince: Date?
+
     private func reportError(_ text: String) {
         guard !errorReported else { return }
         errorReported = true
+        // Kept for Stream info, so a switch to Drift's own player can be explained.
+        UserDefaults.standard.set("\(Date().formatted(date: .abbreviated, time: .standard)): \(text)", forKey: "ytLastFallback")
         onError?(text)
     }
 
@@ -223,6 +231,18 @@ final class YTWebPlayer {
         if (m["k"] as? String) == "fxdead", let id = videoID, (m["v"] as? String) == id {
             processingBroken = true
             load(id, at: m["t"] as? Double ?? time, autoplay: true, music: music, fresh: true)
+            return
+        }
+        if (m["k"] as? String) == "remote" {
+            // The lock screen or the floating video: play, pause, next, previous.
+            let p = Player.shared
+            switch m["a"] as? String {
+            case "pause": if p.isPlaying { p.pause() }
+            case "play": if !p.isPlaying { p.resume() }
+            case "next": p.next()
+            case "previous": p.skipToPrevious()
+            default: break
+            }
             return
         }
         if (m["k"] as? String) == "pip" {
@@ -261,13 +281,56 @@ final class YTWebPlayer {
             qualitySet = true
             if rate != 1 { setRate(rate) }
             readQualities()
+            readCaptions(apply: true)
         }
-        if let e = m["error"] as? String, !e.isEmpty, duration == 0 { reportError(e) }
+        // An error message that stays up (2 s) before the video got going: YouTube's player can't play it.
+        if let e = m["error"] as? String, !e.isEmpty, duration == 0 {
+            if let since = errorSince, Date().timeIntervalSince(since) >= 2 { reportError(e) } else if errorSince == nil { errorSince = Date() }
+        } else {
+            errorSince = nil
+        }
         if (m["ended"] as? Bool) == true, !endedReported {
             endedReported = true
             onEnded?()
         }
         onState?()
+    }
+
+    /// Reads the captions on offer (they appear a moment after the captions part of YouTube's player loads),
+    /// and puts the remembered language on when `apply`.
+    func readCaptions(apply: Bool = false, attempt: Int = 0) {
+        let id = videoID
+        web.evaluateJavaScript("window.__drift ? __drift.captions() : ''") { [weak self] result, _ in
+            Task { @MainActor in
+                guard let self, self.videoID == id else { return }
+                let info = (result as? String).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONDecoder().decode(YTCaptions.self, from: $0) }
+                if let info, !info.tracks.isEmpty {
+                    self.captions = info
+                    let want = AppSettings.shared.ytCaptions
+                    if apply, !want.isEmpty, info.tracks.contains(where: { $0.code == want }) {
+                        self.setCaptions(info.tracks.first { $0.code == want && $0.kind != "asr" } ?? info.tracks.first { $0.code == want },
+                                         translate: AppSettings.shared.ytCaptionsTranslate, remember: false)
+                    }
+                } else if attempt < 4 {
+                    self.captions = info ?? YTCaptions(tracks: [], current: "", translated: "", translations: [])
+                    try? await Task.sleep(for: .seconds(1.5))
+                    self.readCaptions(apply: apply, attempt: attempt + 1)
+                }
+            }
+        }
+    }
+
+    /// Captions on in a language (nil: off), translated when `translate` names a language. Remembered for the
+    /// next videos when picked from the menu.
+    func setCaptions(_ track: YTCaptions.Track?, translate: String = "", remember: Bool = true) {
+        func js(_ s: String) -> String { "'" + s.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "'", with: "") + "'" }
+        run("__drift.setCaptions(\(js(track?.code ?? "")), \(js(track?.kind ?? "")), \(js(translate)))")
+        if remember {
+            AppSettings.shared.ytCaptions = track?.code ?? ""
+            AppSettings.shared.ytCaptionsTranslate = track == nil ? "" : translate
+        }
+        captions?.current = track?.code ?? ""
+        captions?.translated = track == nil ? "" : translate
     }
 
     private func readQualities() {
@@ -394,7 +457,8 @@ final class YTWebPlayer {
     #player-container-id, #player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: none !important; margin: 0 !important; padding: 0 !important; z-index: 2147483647 !important; background: #000 !important; transform: none !important; }
     .html5-video-player, .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
     video { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; }
-    .ytp-chrome-top, .ytp-chrome-bottom, .player-controls-content, .player-controls-background, .player-controls-top, .player-controls-middle, .player-controls-bottom, .ytp-unmute, .ytp-ce-element, .ytp-cards-teaser, .ytp-pause-overlay, .ytp-spinner, .ytp-gradient-top, .ytp-gradient-bottom, .ytm-autonav-bar, .ytp-paid-content-overlay, .ytp-endscreen-content, .videowall-endscreen, .ytp-ad-module, .ytp-suggested-action, .ytp-watermark, ytm-custom-control, .player-overlays, .ytp-caption-window-container { display: none !important; }
+    .ytp-chrome-top, .ytp-chrome-bottom, .player-controls-content, .player-controls-background, .player-controls-top, .player-controls-middle, .player-controls-bottom, .ytp-unmute, .ytp-ce-element, .ytp-cards-teaser, .ytp-pause-overlay, .ytp-spinner, .ytp-gradient-top, .ytp-gradient-bottom, .ytm-autonav-bar, .ytp-paid-content-overlay, .ytp-endscreen-content, .videowall-endscreen, .ytp-ad-module, .ytp-suggested-action, .ytp-watermark, ytm-custom-control, .player-overlays { display: none !important; }
+    html:not(.drift-cc) .ytp-caption-window-container { display: none !important; }
   `;
   const addStyle = () => {
     const root = document.head || document.documentElement;
@@ -568,6 +632,43 @@ final class YTWebPlayer {
     return peak;
   };
 
+  // Captions: YouTube's player's own (its tracks, a translation of one, or none).
+  D.captions = () => {
+    try {
+      const p = api();
+      if (!p || !p.getOption) return '';
+      try { p.loadModule('captions') } catch (e) {}
+      const list = p.getOption('captions', 'tracklist') || [];
+      const cur = p.getOption('captions', 'track') || {};
+      const tl = p.getOption('captions', 'translationLanguages') || [];
+      return JSON.stringify({
+        tracks: list.map((t) => ({ code: t.languageCode || '', name: t.displayName || t.languageName || t.languageCode || '', kind: t.kind || '' })),
+        current: document.documentElement.classList.contains('drift-cc') ? (cur.languageCode || '') : '',
+        translated: (cur.translationLanguage && cur.translationLanguage.languageCode) || '',
+        translations: tl.map((t) => ({ code: t.languageCode || '', name: t.languageName || t.languageCode || '' })),
+      });
+    } catch (e) { return '' }
+  };
+  D.setCaptions = (code, kind, translate) => {
+    try {
+      const p = api();
+      if (!p || !p.setOption) return false;
+      if (!code) {
+        document.documentElement.classList.remove('drift-cc');
+        try { p.setOption('captions', 'track', {}) } catch (e) {}
+        return true;
+      }
+      try { p.loadModule('captions') } catch (e) {}
+      const list = p.getOption('captions', 'tracklist') || [];
+      const t = list.find((x) => x.languageCode === code && (x.kind || '') === (kind || '')) || list.find((x) => x.languageCode === code);
+      if (!t) return false;
+      const track = Object.assign({}, t);
+      if (translate) track.translationLanguage = { languageCode: translate };
+      p.setOption('captions', 'track', track);
+      document.documentElement.classList.add('drift-cc');
+      return true;
+    } catch (e) { return false }
+  };
   D.qualities = () => { try { const p = api(); return (p && p.getAvailableQualityLevels && p.getAvailableQualityLevels()) || [] } catch (e) { return [] } };
 
   // Ads, step 2: any that still play are skipped (sped through, muted, skip button pressed).
@@ -618,7 +719,10 @@ final class YTWebPlayer {
       if (want && v.paused && !v.ended) v.play().catch(() => {});
       if (!want && !v.paused) v.pause();
     }
-    const err = document.querySelector('.ytp-error, ytm-player-error-message-renderer');
+    // A real error message on show. YouTube keeps an empty, hidden error box in its page: that isn't one (it
+    // used to read as "error", and Drift switched to its own player a second in: the video started over).
+    const err = Array.from(document.querySelectorAll('.ytp-error, ytm-player-error-message-renderer'))
+      .find((e) => e.offsetParent !== null && (e.innerText || '').trim().length > 0);
     if (oldSrc !== null && (v.currentSrc !== oldSrc || Date.now() - loadedAt > 3000)) oldSrc = null;
     if (oldSrc !== null) {
       post({ k: 'state', v: id(), t: -1, d: 0, playing: false, buffering: true, ended: false, ad: ad, error: '', level: -1, fx: false });
@@ -632,13 +736,31 @@ final class YTWebPlayer {
       buffering: ad || (!v.paused && v.readyState < 3),
       ended: !ad && v.ended && Date.now() - loadedAt > 1500,
       ad: ad,
-      error: err ? (err.innerText || 'error').trim().slice(0, 200) : '',
+      error: err && !(v.currentTime > 1) ? err.innerText.trim().slice(0, 200) : '',
       level: loudest,
       fx: !!graphVideo && !!ctx && ctx.state === 'running',
     });
     loudest = -1;
   };
   setInterval(tick, 250);
+  // The lock screen's and the floating video's play, pause, next and previous go to Drift. iOS sends them to
+  // the page; YouTube's page answered them itself, and Drift's "keep it playing" then started it again.
+  // (Put back every 2 s: YouTube's page sets its own.)
+  const remote = (a) => post({ k: 'remote', a: a });
+  const setRemote = () => {
+    const ms = navigator.mediaSession;
+    if (!ms || !ms.setActionHandler) return;
+    try {
+      ms.setActionHandler('play', () => { want = true; const v = video(); if (v) v.play().catch(() => {}); remote('play') });
+      ms.setActionHandler('pause', () => { want = false; const v = video(); if (v) v.pause(); remote('pause') });
+      ms.setActionHandler('nexttrack', () => remote('next'));
+      ms.setActionHandler('previoustrack', () => remote('previous'));
+    } catch (e) {}
+  };
+  setRemote();
+  setInterval(setRemote, 2000);
+  // Pausing from the floating video counts for every video (not only one put there by Drift's button).
+  setInterval(() => { const v = video(); if (v) watchPiP(v) }, 1000);
   document.addEventListener('ended', (e) => { if (e.target && e.target.tagName === 'VIDEO' && !isAd()) { want = false; tick() } }, true);
   document.addEventListener('playing', () => tick(), true);
   document.addEventListener('pause', () => tick(), true);
@@ -654,12 +776,18 @@ final class YTWebPlayer {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            MainActor.assumeIsolated { owner?.reportError(error.localizedDescription) }
+            // A page load cut short by the next one (or by the page itself) isn't the video failing.
+            let e = error as NSError
+            guard e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
+            MainActor.assumeIsolated {
+                guard let owner, owner.duration == 0 else { return }
+                owner.reportError(error.localizedDescription)
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             let e = error as NSError
-            guard e.code != NSURLErrorCancelled else { return }
+            guard e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
             MainActor.assumeIsolated { owner?.reportError(error.localizedDescription) }
         }
 
@@ -667,6 +795,24 @@ final class YTWebPlayer {
             MainActor.assumeIsolated { owner?.reportError("The video stopped") }
         }
     }
+}
+
+/// A video's captions, as YouTube's player offers them.
+struct YTCaptions: Codable, Equatable {
+    struct Track: Codable, Equatable, Hashable {
+        let code: String
+        let name: String
+        /// "asr": made automatically by YouTube.
+        let kind: String
+    }
+    struct Language: Codable, Equatable, Hashable {
+        let code: String
+        let name: String
+    }
+    var tracks: [Track]
+    var current: String
+    var translated: String
+    var translations: [Language]
 }
 
 /// The player's web view, with no safe area of its own: otherwise, as the floating video moved near the top

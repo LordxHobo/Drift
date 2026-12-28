@@ -153,7 +153,9 @@ object YTWeb {
         heights = emptyList()
         endedReported = false
         errorReported = false
+        errorSince = null
         qualitySet = false
+        captions = null
         // The quality is set before it starts (changing it while playing makes YouTube's player start over).
         val h = if (music) 144 else EpisodeVideo.quality.coerceAtMost(2160)
         height = h
@@ -188,7 +190,63 @@ object YTWeb {
 
     fun rate(r: Float) {
         rate = r
-        run("__drift.rate(" + r + ")")
+        run("__drift.rate(" + (if (playingMusic) r else r * videoSpeed) + ")")
+    }
+
+    /** Videos' speed, from the video's settings (back to normal when the app restarts). */
+    var videoSpeed by mutableStateOf(1f)
+        private set
+
+    fun setVideoSpeed(s: Float) {
+        videoSpeed = s
+        rate(rate)
+    }
+
+    /** A video's captions, as YouTube's player offers them. */
+    data class Captions(val tracks: List<Track>, val current: String, val translated: String, val translations: List<Pair<String, String>>) {
+        /** kind "asr": made automatically by YouTube. */
+        data class Track(val code: String, val name: String, val kind: String)
+    }
+
+    /** The video's captions (null until read). */
+    var captions by mutableStateOf<Captions?>(null)
+        private set
+
+    private fun prefs(): android.content.SharedPreferences? = web?.context?.getSharedPreferences("drift", Context.MODE_PRIVATE)
+
+    /** Reads the captions on offer (they appear a moment after YouTube's captions load), and puts the remembered language on when [apply]. */
+    fun readCaptions(apply: Boolean = false, attempt: Int = 0) {
+        val id = videoId
+        web?.evaluateJavascript("window.__drift ? __drift.captions() : ''") { result ->
+            if (videoId != id) return@evaluateJavascript
+            val text = runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull().orEmpty()
+            val o = runCatching { JSONObject(text) }.getOrNull()
+            val tracks = o?.optJSONArray("tracks")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { Captions.Track(it.optString("code"), it.optString("name"), it.optString("kind")) } }
+            }.orEmpty()
+            val langs = o?.optJSONArray("translations")?.let { a ->
+                (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { it.optString("code") to it.optString("name") } }
+            }.orEmpty()
+            val info = Captions(tracks, o?.optString("current").orEmpty(), o?.optString("translated").orEmpty(), langs)
+            captions = info
+            if (tracks.isNotEmpty()) {
+                val want = prefs()?.getString("ytCaptions", "").orEmpty()
+                if (apply && want.isNotEmpty()) {
+                    val t = tracks.firstOrNull { it.code == want && it.kind != "asr" } ?: tracks.firstOrNull { it.code == want }
+                    if (t != null) setCaptions(t, prefs()?.getString("ytCaptionsTranslate", "").orEmpty(), remember = false)
+                }
+            } else if (attempt < 4) {
+                main.postDelayed({ readCaptions(apply, attempt + 1) }, 1500)
+            }
+        }
+    }
+
+    /** Captions on in a language (null: off), translated when [translate] names a language. Remembered for the next videos when picked. */
+    fun setCaptions(t: Captions.Track?, translate: String = "", remember: Boolean = true) {
+        fun js(s: String) = "'" + s.replace("\\", "").replace("'", "") + "'"
+        run("__drift.setCaptions(" + js(t?.code ?: "") + ", " + js(t?.kind ?: "") + ", " + js(translate) + ")")
+        if (remember) prefs()?.edit()?.putString("ytCaptions", t?.code ?: "")?.putString("ytCaptionsTranslate", if (t == null) "" else translate)?.apply()
+        captions = captions?.copy(current = t?.code ?: "", translated = if (t == null) "" else translate)
     }
 
     /** A quality (height), from the menu: remembered for the next videos too. */
@@ -260,20 +318,27 @@ object YTWeb {
         buffering = m.optBoolean("buffering")
         if (playing && !qualitySet) {
             qualitySet = true
-            if (rate != 1f) rate(rate)
+            if (rate != 1f || videoSpeed != 1f) rate(rate)
+            readCaptions(apply = true)
             web?.evaluateJavascript("window.__drift ? __drift.qualities() : []") { result ->
                 val labels = runCatching { org.json.JSONArray(result) }.getOrNull()
                 heights = (0 until (labels?.length() ?: 0)).mapNotNull { heightOf(labels!!.optString(it)) }.distinct().sorted()
             }
         }
+        // An error message that stays up (2 s) before the video got going: YouTube's player can't play it.
         val error = m.optString("error")
-        if (error.isNotEmpty() && durationMs == 0L) fail(error)
+        if (error.isNotEmpty() && durationMs == 0L) {
+            val since = errorSince
+            if (since == null) errorSince = System.currentTimeMillis() else if (System.currentTimeMillis() - since >= 2000) fail(error)
+        } else errorSince = null
         if (m.optBoolean("ended") && !endedReported) {
             endedReported = true
             listener?.ended()
         }
         listener?.changed()
     }
+
+    private var errorSince: Long? = null
 
     /** YouTube's names for the qualities. */
     fun label(h: Int): String = when {
@@ -472,7 +537,8 @@ object YTWeb {
     #player-container-id, #player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-height: none !important; margin: 0 !important; padding: 0 !important; z-index: 2147483647 !important; background: #000 !important; transform: none !important; }
     .html5-video-player, .html5-video-container { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; }
     video { position: absolute !important; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; object-fit: contain !important; }
-    .ytp-chrome-top, .ytp-chrome-bottom, .player-controls-content, .player-controls-background, .player-controls-top, .player-controls-middle, .player-controls-bottom, .ytp-unmute, .ytp-ce-element, .ytp-cards-teaser, .ytp-pause-overlay, .ytp-spinner, .ytp-gradient-top, .ytp-gradient-bottom, .ytm-autonav-bar, .ytp-paid-content-overlay, .ytp-endscreen-content, .videowall-endscreen, .ytp-ad-module, .ytp-suggested-action, .ytp-watermark, ytm-custom-control, .player-overlays, .ytp-caption-window-container { display: none !important; }
+    .ytp-chrome-top, .ytp-chrome-bottom, .player-controls-content, .player-controls-background, .player-controls-top, .player-controls-middle, .player-controls-bottom, .ytp-unmute, .ytp-ce-element, .ytp-cards-teaser, .ytp-pause-overlay, .ytp-spinner, .ytp-gradient-top, .ytp-gradient-bottom, .ytm-autonav-bar, .ytp-paid-content-overlay, .ytp-endscreen-content, .videowall-endscreen, .ytp-ad-module, .ytp-suggested-action, .ytp-watermark, ytm-custom-control, .player-overlays { display: none !important; }
+    html:not(.drift-cc) .ytp-caption-window-container { display: none !important; }
   `;
   const addStyle = () => {
     const root = document.head || document.documentElement;
@@ -586,6 +652,43 @@ object YTWeb {
     return peak;
   };
 
+  // Captions: YouTube's player's own (its tracks, a translation of one, or none).
+  D.captions = () => {
+    try {
+      const p = api();
+      if (!p || !p.getOption) return '';
+      try { p.loadModule('captions') } catch (e) {}
+      const list = p.getOption('captions', 'tracklist') || [];
+      const cur = p.getOption('captions', 'track') || {};
+      const tl = p.getOption('captions', 'translationLanguages') || [];
+      return JSON.stringify({
+        tracks: list.map((t) => ({ code: t.languageCode || '', name: t.displayName || t.languageName || t.languageCode || '', kind: t.kind || '' })),
+        current: document.documentElement.classList.contains('drift-cc') ? (cur.languageCode || '') : '',
+        translated: (cur.translationLanguage && cur.translationLanguage.languageCode) || '',
+        translations: tl.map((t) => ({ code: t.languageCode || '', name: t.languageName || t.languageCode || '' })),
+      });
+    } catch (e) { return '' }
+  };
+  D.setCaptions = (code, kind, translate) => {
+    try {
+      const p = api();
+      if (!p || !p.setOption) return false;
+      if (!code) {
+        document.documentElement.classList.remove('drift-cc');
+        try { p.setOption('captions', 'track', {}) } catch (e) {}
+        return true;
+      }
+      try { p.loadModule('captions') } catch (e) {}
+      const list = p.getOption('captions', 'tracklist') || [];
+      const t = list.find((x) => x.languageCode === code && (x.kind || '') === (kind || '')) || list.find((x) => x.languageCode === code);
+      if (!t) return false;
+      const track = Object.assign({}, t);
+      if (translate) track.translationLanguage = { languageCode: translate };
+      p.setOption('captions', 'track', track);
+      document.documentElement.classList.add('drift-cc');
+      return true;
+    } catch (e) { return false }
+  };
   D.qualities = () => { try { const p = api(); return (p && p.getAvailableQualityLevels && p.getAvailableQualityLevels()) || [] } catch (e) { return [] } };
 
   // Ads, step 2: any that still play are skipped (sped through, muted, skip button pressed).
@@ -636,7 +739,10 @@ object YTWeb {
       if (want && v.paused && !v.ended) v.play().catch(() => {});
       if (!want && !v.paused) v.pause();
     }
-    const err = document.querySelector('.ytp-error, ytm-player-error-message-renderer');
+    // A real error message on show. YouTube keeps an empty, hidden error box in its page: that isn't one (it
+    // used to read as "error", and Drift switched to its own player a second in: the video started over).
+    const err = Array.from(document.querySelectorAll('.ytp-error, ytm-player-error-message-renderer'))
+      .find((e) => e.offsetParent !== null && (e.innerText || '').trim().length > 0);
     if (oldSrc !== null && (v.currentSrc !== oldSrc || Date.now() - loadedAt > 3000)) oldSrc = null;
     if (oldSrc !== null) {
       post({ k: 'state', v: id(), t: -1, d: 0, playing: false, buffering: true, ended: false, ad: ad, error: '', level: -1, fx: false });
@@ -650,7 +756,7 @@ object YTWeb {
       buffering: ad || (!v.paused && v.readyState < 3),
       ended: !ad && v.ended && Date.now() - loadedAt > 1500,
       ad: ad,
-      error: err ? (err.innerText || 'error').trim().slice(0, 200) : '',
+      error: err && !(v.currentTime > 1) ? err.innerText.trim().slice(0, 200) : '',
       level: loudest,
       fx: !!graphVideo && !!ctx && ctx.state === 'running',
     });

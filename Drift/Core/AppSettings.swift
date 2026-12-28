@@ -124,6 +124,9 @@ final class AppSettings {
     var podcastVideo: Bool { didSet { defaults.set(podcastVideo, forKey: "podcastVideo") } }
     /// Highest video quality (height); 4320 = the sharpest there is.
     var videoQuality: Int { didSet { defaults.set(videoQuality, forKey: "videoQuality") } }
+    /// YouTube viewer captions: the language last picked ("" = off), and its translation if any.
+    var ytCaptions: String { didSet { defaults.set(ytCaptions, forKey: "ytCaptions") } }
+    var ytCaptionsTranslate: String { didSet { defaults.set(ytCaptionsTranslate, forKey: "ytCaptionsTranslate") } }
     /// Liquid Glass tab bar, mini player, drawer and player buttons (iOS 26+).
     var glassEffects: Bool { didSet { defaults.set(glassEffects, forKey: "glassEffects") } }
     /// Current lyric line in the lock screen / CarPlay Now Playing info (in place of the artist).
@@ -181,6 +184,8 @@ final class AppSettings {
         podcastSpeed = d.object(forKey: "podcastSpeed") as? Double ?? 1
         podcastVideo = d.bool(forKey: "podcastVideo")
         videoQuality = d.object(forKey: "videoQuality") as? Int ?? 720
+        ytCaptions = d.string(forKey: "ytCaptions") ?? ""
+        ytCaptionsTranslate = d.string(forKey: "ytCaptionsTranslate") ?? ""
         glassEffects = d.bool(forKey: "glassEffects")
         lyricsInNowPlaying = d.object(forKey: "lyricsInNowPlaying") as? Bool ?? false
         uiStyle = d.string(forKey: "uiStyle").flatMap(UIStyle.init(rawValue:)) ?? .spotify

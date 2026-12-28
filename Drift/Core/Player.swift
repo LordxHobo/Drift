@@ -348,7 +348,15 @@ final class Player {
         updateNowPlaying()
     }
 
-    private var effectiveRate: Float { isEpisode ? Float(speed) : 1 }
+    /// YouTube viewer videos' speed (from the video's settings; back to normal when the app restarts).
+    private(set) var videoSpeed: Double = 1
+
+    func setVideoSpeed(_ s: Double) {
+        videoSpeed = s
+        applyRate()
+    }
+
+    private var effectiveRate: Float { isEpisode ? Float(speed) : current?.watch == true ? Float(videoSpeed) : 1 }
 
     // MARK: Listen Together
 
@@ -733,6 +741,10 @@ final class Player {
                         self.duration = d
                     }
                     self.streamInfo = [("Video", track.id), ("Playing", "Picture and sound in one stream (like YouTube's app)")]
+                    // Moved here from YouTube's own player: why (shown in Stream info).
+                    if self.webFailed.contains(track.id), let why = UserDefaults.standard.string(forKey: "ytLastFallback") {
+                        self.streamInfo.append(("Switched because", why))
+                    }
                     Task { [weak self] in
                         let hs = await StreamResolver.shared.watchHeights(track.id)
                         guard let self, self.current?.id == track.id, !hs.isEmpty else { return }

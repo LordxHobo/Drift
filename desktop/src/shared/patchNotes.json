@@ -2,6 +2,25 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 94,
+      "date": "2026-12-28",
+      "title": "Video settings, and no more restarts",
+      "notes": [
+        {
+          "text": "Videos no longer go black and start over a second in. Drift was mistaking an empty, hidden box on YouTube's page for an error and switching to its backup player.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "A gear on the video, like YouTube's: quality, captions (any language the video has, auto-translate, or off) and playback speed. Your captions language is remembered for the next videos.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Pause, play, next and previous on the lock screen and on the floating video now work for YouTube videos.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 93,
       "date": "2026-12-28",
       "title": "Smoother videos",
