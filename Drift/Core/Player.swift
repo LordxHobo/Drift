@@ -508,7 +508,9 @@ final class Player {
 
     /// YouTube's player couldn't play it: Drift's own way instead (sound and picture found by Drift).
     private func webCouldNotPlay(_ track: Track) {
+        PlaybackLog.add("player: YouTube's player failed for \(track.id) (active: \(webActive))")
         guard webActive, current?.id == track.id else { return }
+        PlaybackLog.add("player: switching to Drift's own player")
         webFailed.insert(track.id)
         pendingResume = (track.id, YTWebPlayer.shared.time)
         YTWebPlayer.shared.stop()
@@ -615,6 +617,7 @@ final class Player {
 
     private func load(autoplay: Bool = true) {
         guard let track = current else { return }
+        PlaybackLog.add("player: load \(track.id) \(track.watch == true ? "(YouTube video)" : "") autoplay=\(autoplay)")
         loadTask?.cancel()
         detachItem()
         errorMessage = nil

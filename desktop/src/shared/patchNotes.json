@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 95,
+      "date": "2026-12-28",
+      "title": "Playback log",
+      "notes": [
+        {
+          "text": "The video's gear has a Playback log: what happened while the video loaded and played. If a video misbehaves, copy it and send it over.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 94,
       "date": "2026-12-28",
       "title": "Video settings, and no more restarts",

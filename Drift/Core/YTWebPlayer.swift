@@ -91,6 +91,7 @@ final class YTWebPlayer {
 
     /// `fresh`: a new page even if the one loaded could switch (after its sound processing went quiet).
     func load(_ id: String, at: Double, autoplay: Bool, music: Bool = false, fresh: Bool = false) {
+        PlaybackLog.add("web: load \(id) at \(Int(at))s autoplay=\(autoplay) music=\(music) fresh=\(fresh)")
         videoID = id
         self.music = music
         soundProcessing = false
@@ -219,6 +220,7 @@ final class YTWebPlayer {
     @ObservationIgnored private var errorSince: Date?
 
     private func reportError(_ text: String) {
+        PlaybackLog.add("web: error \"\(text)\" (already reported: \(errorReported))")
         guard !errorReported else { return }
         errorReported = true
         // Kept for Stream info, so a switch to Drift's own player can be explained.
@@ -231,6 +233,10 @@ final class YTWebPlayer {
         if (m["k"] as? String) == "fxdead", let id = videoID, (m["v"] as? String) == id {
             processingBroken = true
             load(id, at: m["t"] as? Double ?? time, autoplay: true, music: music, fresh: true)
+            return
+        }
+        if (m["k"] as? String) == "log" {
+            PlaybackLog.add("page: \(m["m"] as? String ?? "")")
             return
         }
         if (m["k"] as? String) == "remote" {
@@ -272,7 +278,10 @@ final class YTWebPlayer {
         if !isAd, t >= 0 { time = t }
         if !isAd, d > 0 {
             duration = d
-            if !ready { ready = true }
+            if !ready {
+                ready = true
+                PlaybackLog.add("web: started, \(Int(d))s long, at \(String(format: "%.1f", t))s")
+            }
             stallCheck?.cancel()
         }
         playing = m["playing"] as? Bool ?? false
@@ -284,6 +293,7 @@ final class YTWebPlayer {
             readCaptions(apply: true)
         }
         // An error message that stays up (2 s) before the video got going: YouTube's player can't play it.
+        if let e = m["error"] as? String, !e.isEmpty, errorSince == nil { PlaybackLog.add("page shows an error: \(e)") }
         if let e = m["error"] as? String, !e.isEmpty, duration == 0 {
             if let since = errorSince, Date().timeIntervalSince(since) >= 2 { reportError(e) } else if errorSince == nil { errorSince = Date() }
         } else {
@@ -743,6 +753,19 @@ final class YTWebPlayer {
     loudest = -1;
   };
   setInterval(tick, 250);
+  // For Drift's Playback log: the video element starting over, changing source, or failing; the page moving.
+  const plog = (m) => post({ k: 'log', m: m });
+  plog('script in ' + location.pathname + location.search.slice(0, 20));
+  let lastSrc = '';
+  ['loadstart', 'emptied', 'abort', 'error', 'stalled'].forEach((t) => document.addEventListener(t, (e) => {
+    const v = e.target;
+    if (!v || v.tagName !== 'VIDEO') return;
+    const src = (v.currentSrc || '').slice(0, 40);
+    plog(t + ' at ' + (v.currentTime || 0).toFixed(1) + 's' + (src !== lastSrc ? ' src=' + src : '') + (isAd() ? ' (ad)' : '') + (t === 'error' && v.error ? ' code ' + v.error.code : ''));
+    lastSrc = src;
+  }, true));
+  let lastHref = location.href;
+  setInterval(() => { if (location.href !== lastHref) { plog('page moved to ' + location.href.slice(0, 80)); lastHref = location.href } }, 500);
   // The lock screen's and the floating video's play, pause, next and previous go to Drift. iOS sends them to
   // the page; YouTube's page answered them itself, and Drift's "keep it playing" then started it again.
   // (Put back every 2 s: YouTube's page sets its own.)
@@ -775,7 +798,23 @@ final class YTWebPlayer {
             MainActor.assumeIsolated { owner?.received(body) }
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            let u = webView.url?.absoluteString ?? ""
+            MainActor.assumeIsolated { PlaybackLog.add("nav: start \(u.prefix(90))") }
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            let u = webView.url?.absoluteString ?? ""
+            MainActor.assumeIsolated { PlaybackLog.add("nav: commit \(u.prefix(90))") }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            MainActor.assumeIsolated { PlaybackLog.add("nav: finished") }
+        }
+
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            let e0 = error as NSError
+            MainActor.assumeIsolated { PlaybackLog.add("nav: failed \(e0.domain) \(e0.code) \(e0.localizedDescription)") }
             // A page load cut short by the next one (or by the page itself) isn't the video failing.
             let e = error as NSError
             guard e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
@@ -786,15 +825,38 @@ final class YTWebPlayer {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let e0 = error as NSError
+            MainActor.assumeIsolated { PlaybackLog.add("nav: failed early \(e0.domain) \(e0.code) \(e0.localizedDescription)") }
             let e = error as NSError
             guard e.code != NSURLErrorCancelled, !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
             MainActor.assumeIsolated { owner?.reportError(error.localizedDescription) }
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            MainActor.assumeIsolated { PlaybackLog.add("web: the page's process ended") }
             MainActor.assumeIsolated { owner?.reportError("The video stopped") }
         }
     }
+}
+
+/// What happened while videos loaded and played (the gear's Playback log), to find out why one misbehaves.
+@Observable @MainActor
+final class PlaybackLog {
+    static let shared = PlaybackLog()
+    private(set) var lines: [String] = []
+    private let start = Date()
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
+
+    static func add(_ s: String) {
+        shared.lines.append("\(clock.string(from: Date()))  \(s)")
+        if shared.lines.count > 300 { shared.lines.removeFirst(shared.lines.count - 300) }
+    }
+
+    var text: String { lines.joined(separator: "\n") }
 }
 
 /// A video's captions, as YouTube's player offers them.

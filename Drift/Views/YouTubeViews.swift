@@ -1777,6 +1777,7 @@ private struct YTFullScreen: View {
 
 /// The video's settings, like YouTube's gear: quality, captions (a language, a translation, or off) and speed.
 struct YTVideoSettingsMenu: View {
+    @State private var showLog = false
     private var web: YTWebPlayer { .shared }
     private var player: Player { .shared }
     private static let speeds: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -1794,6 +1795,7 @@ struct YTVideoSettingsMenu: View {
                 Label("Quality · \(web.height.map(EpisodeVideoView.label) ?? "Auto")", systemImage: "slider.horizontal.3")
             }
             captionsMenu
+            Button { showLog = true } label: { Label("Playback log", systemImage: "list.bullet.rectangle") }
             Menu {
                 ForEach(Self.speeds, id: \.self) { s in
                     Button { player.setVideoSpeed(s) } label: {
@@ -1813,6 +1815,7 @@ struct YTVideoSettingsMenu: View {
         }
         .onAppear { if web.captions == nil || web.captions?.tracks.isEmpty == true { web.readCaptions() } }
         .accessibilityLabel("Video settings")
+        .sheet(isPresented: $showLog) { PlaybackLogSheet() }
     }
 
     @ViewBuilder private var captionsMenu: some View {
@@ -1856,5 +1859,40 @@ struct YTVideoSettingsMenu: View {
 
     private static func speedName(_ s: Double) -> String {
         s == 1 ? "Normal" : (s == s.rounded() ? String(format: "%.0f×", s) : String(format: "%g×", s))
+    }
+}
+
+
+/// The Playback log: what happened while videos loaded and played, to copy and send.
+struct PlaybackLogSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    private var log: PlaybackLog { .shared }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(log.lines.isEmpty ? "Nothing yet. Play a video, then come back here." : log.text)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            }
+            .defaultScrollAnchor(.bottom)
+            .background(RT.bg)
+            .navigationTitle("Playback log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(copied ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = (Player.shared.streamInfo.map { "\($0.0): \($0.1)" } + ["", log.text]).joined(separator: "\n")
+                        copied = true
+                    }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
