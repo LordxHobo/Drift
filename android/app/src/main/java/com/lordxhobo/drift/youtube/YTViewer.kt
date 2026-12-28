@@ -287,7 +287,30 @@ object YTViewer {
 
     /** The video's storyboard, for previews while scrubbing (null: YouTube has none, e.g. live). */
     suspend fun storyboard(id: String): YTStoryboard? = runCatching {
-        val spec = (get(get(get(post("player", mapOf("videoId" to id)), "storyboards"), "playerStoryboardSpecRenderer"), "spec") as? JsonPrimitive)?.content
+        // Asked for without your account: a signed-in player request for the video that's playing can look to
+        // YouTube like it starting on another device (the one playing then starts over).
+        val data = withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                putJsonObject("context") {
+                    putJsonObject("client") {
+                        put("clientName", "WEB")
+                        put("clientVersion", WEB_VERSION)
+                        put("hl", "en")
+                        put("gl", "US")
+                    }
+                }
+                put("videoId", id)
+            }
+            val req = Request.Builder()
+                .url("$ORIGIN/youtubei/v1/player?prettyPrint=false")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .header("User-Agent", SIGNIN_UA)
+                .build()
+            HttpDownloader.shared.client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) null else r.body?.string()?.let { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }
+            }
+        } ?: return@runCatching null
+        val spec = (get(get(get(data, "storyboards"), "playerStoryboardSpecRenderer"), "spec") as? JsonPrimitive)?.content
         spec?.let { YTStoryboard.parse(it) }
     }.getOrNull()
 

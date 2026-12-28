@@ -2,6 +2,25 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 93,
+      "date": "2026-12-28",
+      "title": "Smoother videos",
+      "notes": [
+        {
+          "text": "Videos no longer start over a second after they begin.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "Full screen turns straight into landscape and back, instead of sliding up and down sideways.",
+          "platforms": ["ios"]
+        },
+        {
+          "text": "Picture in picture no longer turns on captions you can't turn off.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 92,
       "date": "2026-12-27",
       "title": "Split by genre",

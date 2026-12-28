@@ -653,7 +653,20 @@ struct YTStoryboard: Sendable {
 extension YTViewer {
     /// The video's storyboard (nil: YouTube has none, e.g. a live stream).
     func storyboard(_ id: String) async -> YTStoryboard? {
-        guard let data = try? await post("player", ["videoId": id]) else { return nil }
+        // Asked for without your account: a signed-in player request for the video that's playing looked to
+        // YouTube like it starting on another device, and the one playing in Drift started over.
+        let payload: [String: Any] = ["videoId": id,
+                                      "context": ["client": ["clientName": "WEB", "clientVersion": Self.webVersion, "hl": "en", "gl": "US"]]]
+        var req = URLRequest(url: URL(string: "\(Self.origin)/youtubei/v1/player?prettyPrint=false")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 15
+        req.httpShouldHandleCookies = false
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Self.signInUA, forHTTPHeaderField: "User-Agent")
+        let session = URLSession(configuration: .ephemeral)
+        guard let (body, response) = try? await session.data(for: req), (response as? HTTPURLResponse)?.statusCode == 200,
+              let data = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return nil }
         let spec = YT.get(YT.get(YT.get(data, "storyboards"), "playerStoryboardSpecRenderer"), "spec") as? String
         return spec.flatMap(YTStoryboard.parse)
     }

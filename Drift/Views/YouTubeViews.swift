@@ -800,6 +800,14 @@ struct YTWatchView: View {
     @State private var subscribed: Bool?
     @State private var more = false
     @State private var fullScreen = false
+
+    /// Full screen on or off without the sliding sheet animation: the turn to landscape (or back) is the
+    /// transition.
+    private func setFullScreen(_ on: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { fullScreen = on }
+    }
     @State private var notice: String?
     @State private var showComments = false
     @State private var firstComment: YTComment?
@@ -814,7 +822,7 @@ struct YTWatchView: View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 if let t {
-                    YTPlayerView(track: t, width: geo.size.width, onFullScreen: { fullScreen = true }, onSwipeDown: { dismiss() })
+                    YTPlayerView(track: t, width: geo.size.width, onFullScreen: { setFullScreen(true) }, onSwipeDown: { dismiss() })
                         .id(t.id)
                 } else {
                     ZStack { Color.black; ProgressView().tint(.white) }
@@ -878,7 +886,16 @@ struct YTWatchView: View {
             YTCommentsSheet(videoId: id, start: details?.commentsToken, count: details?.commentCount ?? "")
         }
         .fullScreenCover(isPresented: $fullScreen) {
-            if let t = player.current { YTFullScreen(track: t) }
+            if let t = player.current {
+                YTFullScreen(track: t) {
+                    // Back to portrait first, then the full screen view goes (no slide down while sideways).
+                    Orientation.leaveFullScreen()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(380))
+                        setFullScreen(false)
+                    }
+                }
+            }
         }
         .onAppear {
             UIState.shared.watchPages.insert("\(stack)#\(id)")
@@ -1731,18 +1748,16 @@ private struct PiPVideo: View {
 /// Full screen: the video and its controls turned sideways to fill the phone (X at the top right).
 private struct YTFullScreen: View {
     let track: Track
-    @Environment(\.dismiss) private var dismiss
+    var close: () -> Void
 
     var body: some View {
         GeometryReader { geo in
-            // The app turns to landscape for it (Orientation); laid out for the long side either way.
-            let long = max(geo.size.width, geo.size.height)
-            let short = min(geo.size.width, geo.size.height)
+            // The app turns to landscape for it (Orientation). Laid out for the screen as it is, so while it turns
+            // the video grows from the phone's width to the full screen with the rotation.
             ZStack {
                 Color.black
-                YTPlayerView(track: track, width: min(long, short * 16 / 9), onFullScreen: {},
-                             area: CGSize(width: long, height: short), onClose: { Orientation.leaveFullScreen(); dismiss() })
-                    .frame(width: long, height: short)
+                YTPlayerView(track: track, width: min(geo.size.width, geo.size.height * 16 / 9), onFullScreen: {},
+                             area: geo.size, onClose: close)
                     .frame(width: geo.size.width, height: geo.size.height)
             }
         }

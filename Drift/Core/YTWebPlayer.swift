@@ -458,10 +458,21 @@ final class YTWebPlayer {
     if (!v || !v.webkitPresentationMode) return;
     if (v.webkitPresentationMode === 'picture-in-picture' && !pipWanted && setMode) { try { setMode.call(v, 'inline') } catch (err) {} }
   }, true);
+  // No captions in the floating video: iOS shows the page's caption tracks there, with no way to turn them
+  // off (YouTube's own captions button is in the page, not in the floating window).
+  const noCaptions = (v) => {
+    try { for (const t of Array.from(v.textTracks || [])) if (t.mode !== 'disabled') t.mode = 'disabled' } catch (e) {}
+  };
   const watchPiP = (v) => {
     if (!v || v.__driftPiP) return;
     v.__driftPiP = true;
     const inPiP = () => v.webkitPresentationMode === 'picture-in-picture';
+    try {
+      if (v.textTracks) {
+        v.textTracks.addEventListener('addtrack', () => { if (inPiP()) noCaptions(v) });
+        v.textTracks.addEventListener('change', () => { if (inPiP()) noCaptions(v) });
+      }
+    } catch (e) {}
     v.addEventListener('webkitpresentationmodechanged', () => {
       if (!inPiP()) { pipWanted = false; try { v.disablePictureInPicture = true } catch (err) {} }
       post({ k: 'pip', on: inPiP() && pipWanted });
@@ -479,6 +490,7 @@ final class YTWebPlayer {
       if (setMode && v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) {
         const into = v.webkitPresentationMode !== 'picture-in-picture';
         pipWanted = into;
+        if (into) noCaptions(v);
         setMode.call(v, into ? 'picture-in-picture' : 'inline');
         return 'ok';
       }
