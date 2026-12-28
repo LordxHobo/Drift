@@ -1527,7 +1527,7 @@ private fun YTSettingsButton() {
                     }
                 }
                 "speed" -> for (sp in listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) {
-                    DropdownMenuItem(text = { Text(check(sp == YTWeb.videoSpeed, speedName(sp))) }, onClick = { page = null; YTWeb.setVideoSpeed(sp) })
+                    DropdownMenuItem(text = { Text(check(sp == YTWeb.videoSpeed, speedName(sp))) }, onClick = { page = null; YTWeb.changeVideoSpeed(sp) })
                 }
                 "captions" -> {
                     DropdownMenuItem(text = { Text(check(c == null || c.current.isEmpty(), "Off")) }, onClick = { page = null; YTWeb.setCaptions(null) })

@@ -197,7 +197,7 @@ object YTWeb {
     var videoSpeed by mutableStateOf(1f)
         private set
 
-    fun setVideoSpeed(s: Float) {
+    fun changeVideoSpeed(s: Float) {
         videoSpeed = s
         rate(rate)
     }
