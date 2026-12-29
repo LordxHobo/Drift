@@ -458,6 +458,7 @@ final class Player {
             SongSources.remember(track.id, chosen)
             self.streamInfo = [("Song", track.id), ("Playing", "YouTube's own player (instant start)"),
                                ("Version", chosen == track.id ? "As listed" : "Album version (\(chosen))")]
+            PlaybackLog.add("player: song in YouTube's player, version \(chosen == track.id ? "as listed" : chosen)")
             web.load(chosen, at: at, autoplay: autoplay, music: true)
             web.setRate(self.effectiveRate)
             Task.detached(priority: .utility) { _ = await AudioVersion.shared.preferred(track) }
@@ -697,6 +698,7 @@ final class Player {
             }
             let playID = chosen
             guard !Task.isCancelled, self.current?.id == track.id else { return }
+            PlaybackLog.add("player: song in Drift's own player (\(downloaded ? "downloaded" : cached != nil ? "from the song cache" : "streamed")), version \(playID == track.id ? "as listed" : playID)")
             self.playID = playID
             // Skip segments are looked up while the audio link is being found.
             let segsTask = Task { [segmentsID] () -> [SkipSegment] in

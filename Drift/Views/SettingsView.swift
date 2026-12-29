@@ -44,6 +44,7 @@ struct SettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var confirmDelete = false
     @State private var linkComputer = false
+    @State private var showLog = false
     /// Songs and bytes in the song cache.
     @State private var cacheUsage: (songs: Int, bytes: Int64)?
     /// What's new, opened by tapping the version.
@@ -71,6 +72,7 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(category == nil && Theme.isMusic ? .large : .inline)
         .toolbarBackground(Theme.bg, for: .navigationBar)
         .sheet(isPresented: $linkComputer) { LinkComputerSheet() }
+        .sheet(isPresented: $showLog) { PlaybackLogSheet() }
         .confirmationDialog("Remove all downloaded songs?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove all", role: .destructive) { library.removeAllDownloads() }
         }
@@ -259,6 +261,21 @@ struct SettingsView: View {
             toggle("Prefer explicit versions",
                    "When a song has a clean (censored) and an explicit version, always play the explicit one, the way the artist made it.",
                    $settings.preferExplicit)
+            Button { showLog = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Playback log").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text("What happened while songs and videos loaded and played. If one is slow or misbehaves, copy it and send it over.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Text("Audio is streamed directly, so YouTube ads never play.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.muted)

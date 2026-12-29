@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 98,
+      "date": "2026-12-29",
+      "title": "Playback log in Settings",
+      "notes": [
+        {
+          "text": "Settings has the Playback log too (under Playback), so you can send it when a song is slow to start.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 97,
       "date": "2026-12-28",
       "title": "Videos start once",
