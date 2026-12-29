@@ -40,9 +40,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use Xcode 26 if available (needed for the glass effects)
+      # The newest finished Xcode, 26 or later (26 for the glass effects; Apple wants 27 for uploads from
+      # April 2027). Betas are skipped: App Store Connect doesn't take builds made with them.
+      - name: Use the newest Xcode
         run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode_[3-9][0-9]*.app 2>/dev/null | grep -vi beta | sort -V | tail -1)
           if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
           xcodebuild -version
 
