@@ -65,6 +65,155 @@ enum ComputerLink {
     }
 }
 
+/// The other way round: a new copy of Drift on this phone (from TestFlight, say) takes the profile your
+/// computer is linked to. This phone shows a code; the computer (Settings → Link a phone) answers with the
+/// profile's sign-in, encrypted for this phone only (the same exchange as linking a computer).
+@MainActor
+@Observable
+final class ProfileFromComputer {
+    enum Phase: Equatable { case idle, starting, waiting(String), receiving, done(String), failed(String) }
+
+    var phase = Phase.idle
+    private var run = 0
+
+    func start() {
+        run += 1
+        let me = run
+        phase = .starting
+        Task { await receive(me) }
+    }
+
+    func cancel() {
+        run += 1
+        if case .done = phase { return }
+        phase = .idle
+    }
+
+    private func receive(_ me: Int) async {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let key = P256.KeyAgreement.PrivateKey()
+        var code = ""
+        do {
+            let uid = try await FirebaseAuth.shared.signedInUID()
+            for _ in 0..<3 where code.isEmpty {
+                let candidate = String((0..<8).map { _ in alphabet.randomElement()! })
+                do {
+                    try await Firestore.patch("pairings/\(candidate)", fields: [
+                        "owner": FV.s(uid),
+                        "desktopKey": FV.bytes(key.publicKey.x963Representation),
+                        "device": FV.s(UIDevice.current.name),
+                        "createdAt": FV.i(Int(Date().timeIntervalSince1970 * 1000)),
+                    ], mustNotExist: true)
+                    code = candidate
+                } catch SocialError.usernameTaken {
+                    continue   // That code exists already: another.
+                }
+            }
+            guard !code.isEmpty else { throw ComputerLink.LinkError.notFound }
+            guard run == me else { try? await Firestore.delete("pairings/\(code)"); return }
+            phase = .waiting("\(code.prefix(4))-\(code.dropFirst(4))")
+            let until = Date().addingTimeInterval(10 * 60)
+            while run == me, Date() < until {
+                try? await Task.sleep(for: .seconds(2))
+                guard run == me else { break }
+                guard let doc = try? await Firestore.get("pairings/\(code)"), let f = doc["fields"] as? [String: Any],
+                      let theirs = FV.data(f, "phoneKey"), let box = FV.data(f, "box") else { continue }
+                phase = .receiving
+                let other = try P256.KeyAgreement.PublicKey(x963Representation: theirs)
+                let secret = try key.sharedSecretFromKeyAgreement(with: other)
+                let sym = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(code.utf8),
+                                                         sharedInfo: Data("drift-pairing-v1".utf8), outputByteCount: 32)
+                let plain = try AES.GCM.open(try AES.GCM.SealedBox(combined: box), using: sym)
+                let session = try JSONDecoder().decode(Keychain.Session.self, from: plain)
+                // The code goes while this phone can still delete it (it's this phone's own account's).
+                try? await Firestore.delete("pairings/\(code)")
+                try await FirebaseAuth.shared.adopt(session)
+                await SocialStore.shared.reloadProfile()
+                PodcastSync.shared.syncNow()
+                phase = .done(SocialStore.shared.me.map { "@\($0.username)" } ?? "your profile")
+                return
+            }
+            if run == me { phase = .failed("The code expired. Make a new one.") }
+        } catch {
+            if run == me { phase = .failed((error as? LocalizedError)?.errorDescription ?? "That didn't work. Try again.") }
+        }
+        if !code.isEmpty { try? await Firestore.delete("pairings/\(code)") }
+    }
+}
+
+/// "Use my profile from my computer": shows the code to type on the computer.
+struct ProfileFromComputerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var link = ProfileFromComputer()
+    private var accent: Color { AppSettings.shared.accent }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                switch link.phase {
+                case .idle, .starting:
+                    ProgressView().tint(accent).frame(maxWidth: .infinity).padding(.top, 40)
+                case .waiting(let code):
+                    Text("On your computer, open Drift's Settings → Phone & connections and choose **Link a phone**. Type this code there:")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.text2)
+                    Text(code)
+                        .font(.system(size: 38, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        ProgressView().tint(Theme.muted)
+                        Text("Waiting for your computer… (the code works for 10 minutes)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Text("This phone then uses the same profile as your computer: your playlists, liked songs, followed artists, podcasts and friends come over. Downloads and settings stay as they are on this phone.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                case .receiving:
+                    HStack(spacing: 10) {
+                        ProgressView().tint(accent)
+                        Text("Getting your profile…").font(.system(size: 15, weight: .semibold))
+                    }
+                    .padding(.top, 30)
+                case .done(let name):
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 50)).foregroundStyle(accent)
+                    Text("This phone now uses \(name)").font(.system(size: 20, weight: .bold))
+                    Text("Your library is syncing in. It can take a moment to show everything.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.muted)
+                case .failed(let message):
+                    Text(message).font(.system(size: 15)).foregroundStyle(Theme.text2)
+                    Button("Make a new code") { link.start() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .tint(accent)
+                }
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("Profile from your computer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(isDone ? "Done" : "Cancel") {
+                        link.cancel()
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear { if link.phase == .idle { link.start() } }
+        .onDisappear { link.cancel() }
+    }
+
+    private var isDone: Bool { if case .done = link.phase { return true } else { return false } }
+}
+
 /// Settings → Link a computer: type the code Drift shows on the computer.
 struct LinkComputerSheet: View {
     @Environment(\.dismiss) private var dismiss

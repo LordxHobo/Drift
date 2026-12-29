@@ -3,7 +3,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { createDecipheriv, createECDH, hkdfSync, randomInt } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createECDH, hkdfSync, randomBytes, randomInt } from 'node:crypto'
 import { hostname } from 'node:os'
 import type { Account, FollowedArtist, PairingState, Playlist, PlaylistFolder, Track } from '@shared/types'
 import { Auth, Firestore, FV, docName, deleteSession, loadSession, saveSession, FirebaseError } from './firebase'
@@ -489,6 +489,44 @@ export async function startPairing(): Promise<void> {
   // Clean up the code and the short-lived account.
   if (code) await tempDB.delete(`pairings/${code}`).catch(() => undefined)
   if (temp.uid) await temp.deleteAccount().catch(() => undefined)
+}
+
+/**
+ * The other way round: a phone with a new copy of Drift (from TestFlight, say) shows a code under "Use my
+ * profile from my computer"; this computer, already linked, answers with this profile's sign-in, encrypted
+ * for that phone only (the same P-256 + AES-GCM exchange). Returns the phone's name.
+ */
+export async function sendProfileToPhone(raw: string): Promise<string> {
+  const code = raw.toUpperCase().split('').filter((c) => alphabet.includes(c)).join('').slice(0, 8)
+  if (code.length !== 8) throw new Error('That code should have 8 letters and numbers.')
+  if (!db || !auth?.session) throw new Error('Link this computer to your profile first.')
+  await auth.token()
+  const doc = await db.get(`pairings/${code}`).catch(() => undefined)
+  if (!doc) throw new Error('That code wasn’t found. Check it against the one on your phone.')
+  if (FV.data(doc.fields, 'box')) throw new Error('That code was already used. Make a new one on your phone.')
+  if (Date.now() - Number(FV.int(doc.fields, 'createdAt') ?? 0) > 10 * 60_000) throw new Error('That code has expired. Make a new one on your phone.')
+  if (FV.string(doc.fields, 'owner') === auth.uid) throw new Error('That phone already uses this profile.')
+  const phoneKey = FV.data(doc.fields, 'desktopKey')
+  if (!phoneKey) throw new Error('That code wasn’t found. Check it against the one on your phone.')
+
+  const ecdh = createECDH('prime256v1')
+  ecdh.generateKeys()
+  const secret = ecdh.computeSecret(Buffer.from(phoneKey, 'base64'))
+  const key = Buffer.from(hkdfSync('sha256', secret, Buffer.from(code), Buffer.from('drift-pairing-v1'), 32))
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  const session = { uid: auth.session.uid, refreshToken: auth.session.refreshToken }
+  const body = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(session), 'utf8')), cipher.final()])
+  // Laid out like CryptoKit's "combined" form: nonce, then the encrypted text, then the tag.
+  const box = Buffer.concat([nonce, body, cipher.getAuthTag()])
+  await db.patch(
+    `pairings/${code}`,
+    { phoneKey: FV.bytes(ecdh.getPublicKey().toString('base64')), box: FV.bytes(box.toString('base64')) },
+    { mask: ['phoneKey', 'box'] }
+  )
+  // Everything not yet synced goes up now, so the phone gets it all straight away.
+  void syncNow()
+  return FV.string(doc.fields, 'device') ?? 'your phone'
 }
 
 function deviceName(): string {

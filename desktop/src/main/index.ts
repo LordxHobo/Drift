@@ -220,6 +220,7 @@ const api: DriftApi = {
   account: async () => account.getAccount(),
   syncNow: () => account.syncNow(),
   startPairing: async () => void account.startPairing(),
+  sendProfileToPhone: (code) => account.sendProfileToPhone(code),
   cancelPairing: async () => account.cancelPairing(),
   pairing: async () => account.getPairing(),
   unlink: async () => account.unlink(),

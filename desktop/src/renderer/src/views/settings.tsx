@@ -286,6 +286,7 @@ function LinkPhone(): JSX.Element {
         <ShareActivity />
         <AllowInvites />
         <AllowSongs />
+        <SendProfileToPhone />
         <div className="link-buttons">
           <button className="btn" onClick={() => editProfileStore.set(true)}>
             <Icon name="edit" size={14} /> Edit profile
@@ -349,6 +350,59 @@ function LinkPhone(): JSX.Element {
         </button>
       </div>
       <p className="set-detail small">You need a Drift profile on your phone. Linking a different profile than before replaces this computer’s library with that profile’s. The link is encrypted end to end between your phone and this computer.</p>
+    </div>
+  )
+}
+
+/** A new copy of Drift on a phone (from TestFlight, say) shows a code: this computer gives it this profile. */
+function SendProfileToPhone(): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [code, setCode] = useState('')
+  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'working' } | { kind: 'done'; device: string } | { kind: 'failed'; message: string }>({ kind: 'idle' })
+  const clean = code.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 8)
+  if (!open) {
+    return (
+      <Row title="Link a phone" detail="New copy of Drift on a phone? Choose “Use my profile from my computer” there, then type the code it shows here.">
+        <button className="btn" onClick={() => setOpen(true)}>
+          <Icon name="phone" size={14} /> Link a phone
+        </button>
+      </Row>
+    )
+  }
+  const send = (): void => {
+    setState({ kind: 'working' })
+    drift
+      .sendProfileToPhone(clean)
+      .then((device) => setState({ kind: 'done', device }))
+      .catch((e: unknown) => setState({ kind: 'failed', message: e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'That didn’t work.' }))
+  }
+  return (
+    <div className="send-profile">
+      {state.kind === 'done' ? (
+        <p className="set-detail">Sent to {state.device}. Your library will appear there in a moment.</p>
+      ) : (
+        <>
+          <p className="set-detail">Type the code your phone shows under “Use my profile from my computer”.</p>
+          <div className="link-buttons">
+            <input
+              className="field code-field"
+              autoFocus
+              value={clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean}
+              placeholder="ABCD-EFGH"
+              onChange={(e) => {
+                setCode(e.target.value)
+                if (state.kind === 'failed') setState({ kind: 'idle' })
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && clean.length === 8 && send()}
+            />
+            <button className="btn primary" disabled={clean.length !== 8 || state.kind === 'working'} onClick={send}>
+              {state.kind === 'working' ? <Spinner size={14} /> : null} Send my profile
+            </button>
+            <button className="btn ghost" onClick={() => { setOpen(false); setCode(''); setState({ kind: 'idle' }) }}>Cancel</button>
+          </div>
+          {state.kind === 'failed' && <p className="set-detail error-text">{state.message}</p>}
+        </>
+      )}
     </div>
   )
 }

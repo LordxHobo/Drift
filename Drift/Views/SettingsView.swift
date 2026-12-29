@@ -45,6 +45,7 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var linkComputer = false
     @State private var showLog = false
+    @State private var profileFromComputer = false
     /// Songs and bytes in the song cache.
     @State private var cacheUsage: (songs: Int, bytes: Int64)?
     /// What's new, opened by tapping the version.
@@ -73,6 +74,7 @@ struct SettingsView: View {
         .toolbarBackground(Theme.bg, for: .navigationBar)
         .sheet(isPresented: $linkComputer) { LinkComputerSheet() }
         .sheet(isPresented: $showLog) { PlaybackLogSheet() }
+        .sheet(isPresented: $profileFromComputer) { ProfileFromComputerSheet() }
         .confirmationDialog("Remove all downloaded songs?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Remove all", role: .destructive) { library.removeAllDownloads() }
         }
@@ -414,6 +416,23 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Link a computer").font(.system(size: 15, weight: .semibold))
                         Text("Use your library in Drift for Windows, Mac or Linux. Type the code the computer shows.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                profileFromComputer = true
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Use my profile from my computer").font(.system(size: 15, weight: .semibold))
+                        Text("A new copy of Drift on this phone? Take the profile (and library) your computer is linked to.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.muted)
                     }

@@ -2,6 +2,21 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 99,
+      "date": "2026-12-29",
+      "title": "Bring your profile to a new copy of Drift",
+      "notes": [
+        {
+          "text": "New copy of Drift on your iPhone? Choose “I already have a profile on my computer” (or Settings → Computer → Use my profile from my computer). It shows a code to type on your computer, and your playlists, liked songs, artists, podcasts and friends come over.",
+          "platforms": ["ios"]
+        },
+        {
+          "text": "Settings → Phone & connections → Link a phone: type the code a new copy of Drift on a phone shows, and it gets your profile and library.",
+          "platforms": ["desktop"]
+        }
+      ]
+    },
+    {
       "id": 98,
       "date": "2026-12-29",
       "title": "Playback log in Settings",

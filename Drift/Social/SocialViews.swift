@@ -117,6 +117,7 @@ struct OnboardingView: View {
     @State private var pickerItem: PhotosPickerItem?
     @State private var cropping: CropRequest?
     @State private var check: Check = .idle
+    @State private var fromComputer = false
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
@@ -206,6 +207,12 @@ struct OnboardingView: View {
                 .buttonStyle(.plain)
                 .disabled(check != .available || saving)
                 .opacity(check == .available ? 1 : 0.5)
+
+                Button("I already have a profile on my computer") { fromComputer = true }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(minHeight: 36)
+                    .sheet(isPresented: $fromComputer) { ProfileFromComputerSheet() }
 
                 Button("Not now") { social.skipOnboarding() }
                     .font(.system(size: 14, weight: .semibold))

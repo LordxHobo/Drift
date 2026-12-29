@@ -5913,3 +5913,19 @@ a.btn.disabled {
   font: inherit;
   font-size: 13px;
 }
+
+/* Settings → Link a phone (give a new copy of Drift this profile) */
+.send-profile {
+  margin: 10px 0;
+}
+.send-profile .code-field {
+  width: 150px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 16px;
+  letter-spacing: 2px;
+  text-align: center;
+  text-transform: uppercase;
+}
+.send-profile .error-text {
+  color: #f5524a;
+}

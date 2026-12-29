@@ -168,6 +168,13 @@ final class SocialStore {
         }
     }
 
+    /// Signed in as another profile (taken over from the computer): load it and its library.
+    func reloadProfile() async {
+        status = .loading
+        await bootstrap()
+        if me != nil { showOnboarding = false }
+    }
+
     func skipOnboarding() {
         skippedOnboarding = true
         showOnboarding = false

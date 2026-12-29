@@ -616,6 +616,8 @@ export interface DriftApi {
   account(): Promise<Account>
   syncNow(): Promise<void>
   startPairing(): Promise<void>
+  /** Gives this computer's profile to a phone showing a code (a new copy of Drift); the phone's name. */
+  sendProfileToPhone(code: string): Promise<string>
   cancelPairing(): Promise<void>
   pairing(): Promise<PairingState>
   unlink(): Promise<void>
@@ -722,7 +724,7 @@ export const apiMethods: (keyof DriftApi)[] = [
   'appInfo', 'search', 'suggestions', 'artist', 'findArtist', 'album', 'findAlbum', 'discography', 'radio',
   'prepare', 'prefetch', 'jamStart', 'jamJoin', 'jamLeave', 'jamPublish', 'jamState', 'collabShare', 'collabLeave', 'collabStop', 'collabSync', 'collabWatch', 'searchYouTube', 'versions', 'replaceTrack', 'lyrics', 'chapters', 'videoQualities', 'library', 'setLiked', 'createPlaylist', 'addToPlaylist', 'removeFromPlaylist',
   'movePlaylistTrack', 'renamePlaylist', 'updatePlaylist', 'deletePlaylist', 'createFolder', 'renameFolder', 'deleteFolder', 'setPlaylistFolder', 'saveAlbum', 'follow', 'unfollow', 'played', 'listened', 'listeningHistory', 'remoteState', 'remoteDevices', 'remoteSend', 'remoteTarget',
-  'checkNewReleases', 'settings', 'setSettings', 'account', 'syncNow', 'startPairing', 'cancelPairing',
+  'checkNewReleases', 'settings', 'setSettings', 'account', 'syncNow', 'startPairing', 'cancelPairing', 'sendProfileToPhone',
   'pairing', 'unlink', 'openExternal', 'updateState', 'checkForUpdates', 'installUpdate',
   'startImport', 'importState', 'retryMissing', 'notifications', 'markNotificationsRead', 'removeNotification', 'retryReport', 'clearImport',
   'downloads', 'downloadedTracks', 'download', 'removeDownloads', 'keepDownloaded', 'removeAllDownloads',

@@ -184,6 +184,22 @@ actor FirebaseAuth {
         Keychain.save(Keychain.Session(uid: uid, refreshToken: refresh))
     }
 
+    /// Uses a sign-in another device gave this one (your profile from your computer): checked with
+    /// Firebase first, then kept in place of this phone's own.
+    func adopt(_ s: Keychain.Session) async throws {
+        let before = (uid, refreshToken)
+        uid = s.uid
+        refreshToken = s.refreshToken
+        idToken = nil
+        expiry = .distantPast
+        do {
+            try await refresh(s.refreshToken)
+        } catch {
+            (uid, refreshToken) = before
+            throw error
+        }
+    }
+
     /// Forget this device's account (used when deleting the profile).
     func forget() {
         uid = nil
