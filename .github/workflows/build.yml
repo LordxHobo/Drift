@@ -156,6 +156,10 @@ jobs:
       # TestFlight: the same app, signed with the developer account (Xcode makes and keeps the certificate
       # and profiles itself through the API key) and uploaded. It shows up in TestFlight once Apple has
       # processed it (usually 5–15 minutes).
+      # TestFlight: archived unsigned, then signed while uploading with Apple's cloud-managed distribution
+      # certificate (through the API key). Signing the archive itself made an Apple Development certificate
+      # for each of GitHub's throwaway Macs, which Apple refuses after the first; nothing is made or
+      # revoked on the account this way, so SideStore's certificate is never touched.
       - name: Archive for TestFlight
         if: github.ref == 'refs/heads/main' && env.ASC_KEY_ID != ''
         run: |
@@ -172,12 +176,11 @@ jobs:
             -derivedDataPath build-signed \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath ~/private_keys/AuthKey_$ASC_KEY_ID.p8 \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM=$TEAM_ID \
             CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             MARKETING_VERSION=1.0.${{ github.run_number }} \
             archive > archive.log 2>&1 || status=$?

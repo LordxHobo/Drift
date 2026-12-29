@@ -40,13 +40,21 @@ final class UpdateChecker {
         let apps: [App]
     }
 
+    /// Installed from TestFlight (which updates Drift itself): no SideStore offers then.
+    static let isTestFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+
+    /// Opens the TestFlight app.
+    func openTestFlight() {
+        if let url = URL(string: "itms-beta://") { UIApplication.shared.open(url) }
+    }
+
     private var currentBuild: Int {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
     }
 
     /// Looks for a newer build. `manual`: from Settings (always looks, and asks even if put off).
     func check(manual: Bool = false) async {
-        guard !checking else { return }
+        guard !checking, !Self.isTestFlight else { return }
         let defaults = UserDefaults.standard
         // On launch at most every 3 hours.
         if !manual, available == nil,

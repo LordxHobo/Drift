@@ -13,6 +13,10 @@
         {
           "text": "Settings → Phone & connections → Link a phone: type the code a new copy of Drift on a phone shows, and it gets your profile and library.",
           "platforms": ["desktop"]
+        },
+        {
+          "text": "The TestFlight copy of Drift gets its updates from TestFlight, so it no longer offers SideStore updates.",
+          "platforms": ["ios"]
         }
       ]
     },
