@@ -1,0 +1,48 @@
+name: Keep TestFlight fresh
+
+# TestFlight builds stop opening 90 days after upload. Every day this looks at when the iPhone build last
+# went out from main; after 80 days without one, it builds and uploads the same code again (a new build
+# number, nothing else changes), so Drift never expires for anyone between updates.
+on:
+  schedule:
+    - cron: '17 3 * * *'   # 03:17 UTC, daily
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Upload a fresh copy now, however recent the last one is"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write   # start the build, and keep this schedule switched on
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Keep this schedule on
+        # GitHub switches scheduled workflows off after 60 days without activity in the repository, which
+        # would stop this check before it's needed. Re-enabling it counts as activity.
+        run: gh api -X PUT "repos/$REPO/actions/workflows/testflight-refresh.yml/enable" || true
+
+      - name: Upload again if the last build is 80 days old
+        run: |
+          last=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" \
+            -q '.workflow_runs[0].created_at // empty')
+          if [ -z "$last" ]; then
+            echo "No successful iPhone build on main found."
+            age=999
+          else
+            age=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 86400 ))
+            echo "Last iPhone build from main: $last ($age days ago)."
+          fi
+          if [ "$age" -ge 80 ] || [ "${{ inputs.force }}" = "true" ]; then
+            # The Intel Macs are slower but rarely sit in the queue, which matters more for an unattended run.
+            gh workflow run build.yml -R "$REPO" --ref main -f runner=macos-15-intel
+            echo "Started a fresh TestFlight build."
+          else
+            echo "Nothing to do: $(( 80 - age )) days until a fresh copy is needed."
+          fi
