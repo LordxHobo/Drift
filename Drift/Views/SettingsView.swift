@@ -46,6 +46,7 @@ struct SettingsView: View {
     @State private var linkComputer = false
     @State private var showLog = false
     @State private var profileFromComputer = false
+    @State private var adoptResult: String?
     /// Songs and bytes in the song cache.
     @State private var cacheUsage: (songs: Int, bytes: Int64)?
     /// What's new, opened by tapping the version.
@@ -342,6 +343,21 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.muted)
             }
             .padding(.vertical, 6)
+            Button {
+                let n = library.adoptCopiedDownloads()
+                adoptResult = n == 0 ? "No new songs found in Drift's Downloads folder."
+                    : "Found \(n) song\(n == 1 ? "" : "s")."
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Find copied downloads").font(.system(size: 15, weight: .semibold))
+                    Text(adoptResult ?? "Songs copied into Files → On My iPhone → Drift → Downloads (from another copy of Drift) play offline again.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Button(role: .destructive) {
                 confirmDelete = true
             } label: {

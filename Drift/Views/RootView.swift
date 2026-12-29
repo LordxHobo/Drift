@@ -161,6 +161,7 @@ struct RootView: View {
                 Task { await UpdateChecker.shared.check() }
                 Task { await ArtistStore.shared.check() }
                 LibrarySync.shared.refresh()
+                Library.shared.adoptCopiedDownloads()
                 LyricsActivity.shared.appBecameActive()
                 JamInvites.shared.appBecameActive()
                 Task { await SongInbox.shared.check() }

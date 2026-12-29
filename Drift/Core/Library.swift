@@ -35,6 +35,7 @@ final class Library {
             fileNames = names
         }
         nameOldDownloads()
+        adoptCopiedDownloads()
         // Drop download entries whose file is gone (deleted or renamed in the Files app, say).
         downloaded.removeAll { !FileManager.default.fileExists(atPath: fileURL(for: $0.id).path) }
     }
@@ -444,7 +445,7 @@ final class Library {
         return downloadsDirectory.appending(path: name)
     }
 
-    private func uniqueFileName(for t: Track, ext: String) -> String {
+    private static func fileBase(for t: Track) -> String {
         let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.newlines).union(.controlCharacters)
         func clean(_ s: String) -> String {
             s.components(separatedBy: bad).joined(separator: " ")
@@ -454,7 +455,46 @@ final class Library {
         let artist = clean(t.artist), title = clean(t.title)
         var base = artist.isEmpty ? title : "\(artist) - \(title)"
         if base.isEmpty { base = t.id }
-        base = String(base.prefix(120))
+        return String(base.prefix(120))
+    }
+
+    /// Song files put in Drift's Downloads folder from outside (copied in the Files app from another copy
+    /// of Drift, say) become downloads again, when they're songs in the library: matched by the song id in
+    /// the name ("… [id].m4a", "id.m4a") or by "Artist - Title". Returns how many were found.
+    @discardableResult
+    func adoptCopiedDownloads() -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: downloadsDirectory, includingPropertiesForKeys: nil) else { return 0 }
+        let known = Set(fileNames.values.map { $0.lowercased() })
+        let loose = files.filter {
+            ["m4a", "mp3", "mp4", "aac", "m4b"].contains($0.pathExtension.lowercased()) && !known.contains($0.lastPathComponent.lowercased())
+        }
+        guard !loose.isEmpty else { return 0 }
+        var byID: [String: Track] = [:]
+        for t in recent + liked + playlists.flatMap(\.tracks) where byID[t.id] == nil { byID[t.id] = t }
+        var byName: [String: Track] = [:]
+        for t in byID.values { byName[Self.fileBase(for: t).lowercased()] = t }
+        var found = 0
+        for file in loose {
+            let stem = file.deletingPathExtension().lastPathComponent
+            var track: Track?
+            if let open = stem.lastIndex(of: "["), stem.hasSuffix("]") {
+                track = byID[String(stem[stem.index(after: open)..<stem.index(before: stem.endIndex)])]
+            }
+            if track == nil { track = byID[stem] ?? byName[stem.lowercased()] }
+            guard let t = track, !isDownloaded(t.id) || fileNames[t.id] == nil else { continue }
+            fileNames[t.id] = file.lastPathComponent
+            if !isDownloaded(t.id) { downloaded.insert(t, at: 0) }
+            found += 1
+        }
+        guard found > 0 else { return 0 }
+        saveNames()
+        save()
+        return found
+    }
+
+    private func uniqueFileName(for t: Track, ext: String) -> String {
+        let base = Self.fileBase(for: t)
         let taken = Set(fileNames.filter { $0.key != t.id }.values.map { $0.lowercased() })
         var name = "\(base).\(ext)"
         if taken.contains(name.lowercased()) { name = "\(base) [\(t.id)].\(ext)" }

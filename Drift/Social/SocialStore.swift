@@ -173,6 +173,7 @@ final class SocialStore {
         status = .loading
         await bootstrap()
         if me != nil { showOnboarding = false }
+        Library.shared.adoptCopiedDownloads()
     }
 
     func skipOnboarding() {

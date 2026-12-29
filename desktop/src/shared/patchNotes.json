@@ -2,6 +2,17 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 100,
+      "date": "2026-12-29",
+      "title": "Bring your downloads along",
+      "notes": [
+        {
+          "text": "Songs copied into Drift's Downloads folder in the Files app (from another copy of Drift) play offline again, once they're in your library. Drift looks when you open it, or tap Settings → Downloads → Find copied downloads.",
+          "platforms": ["ios"]
+        }
+      ]
+    },
+    {
       "id": 99,
       "date": "2026-12-29",
       "title": "Bring your profile to a new copy of Drift",
