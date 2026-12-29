@@ -992,9 +992,7 @@ fun ProfileFromDeviceScreen() {
                     c == null -> CircularProgressIndicator(color = DriftColors.accent)
                     else -> {
                         Text(
-                            "On the device that has your profile, type this code in Drift:
-• Phone: Settings → Send my profile to another device
-• Computer: Settings → Phone & connections → Link a phone",
+                            "On the device that has your profile, type this code in Drift:\n• Phone: Settings → Profile → Send my profile to another device\n• Computer: Settings → Phone & connections → Link a phone",
                             color = DriftColors.text2, fontSize = 15.sp,
                         )
                         Text(
