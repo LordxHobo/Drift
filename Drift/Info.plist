@@ -40,6 +40,8 @@
 		<true/>
 	</dict>
 	<!-- The YouTube side's lettering (Saira, SIL Open Font License). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Saira-Regular.ttf</string>
