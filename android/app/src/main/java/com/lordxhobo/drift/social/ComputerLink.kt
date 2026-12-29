@@ -1,6 +1,11 @@
 package com.lordxhobo.drift.social
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -9,6 +14,7 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import java.security.interfaces.ECPublicKey
+import java.security.interfaces.ECPrivateKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
@@ -31,20 +37,97 @@ object ComputerLink {
 
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
+    /** How long a code works. */
+    const val CODE_LIFETIME = 30 * 60_000L
+
+    /**
+     * The other way round: this phone takes the profile another device has (an old phone, or a
+     * computer). Posts a code with this phone's key, shows it through [onCode], and waits for the other
+     * device to answer with its sign-in, encrypted for this phone only. Returns the profile's username.
+     */
+    suspend fun receive(onCode: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        val gen = KeyPairGenerator.getInstance("EC")
+        gen.initialize(ECGenParameterSpec("secp256r1"))
+        val mine = gen.generateKeyPair()
+        val myPublic = mine.public as ECPublicKey
+        val x963 = byteArrayOf(4) + fixed(myPublic.w.affineX) + fixed(myPublic.w.affineY)
+        val uid = FirebaseAuth.signedInUid()
+        var code = ""
+        try {
+            val random = SecureRandom()
+            for (attempt in 0 until 3) {
+                val candidate = (0 until 8).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+                try {
+                    Firestore.patch(
+                        "pairings/$candidate",
+                        mapOf(
+                            "owner" to FV.s(uid),
+                            "desktopKey" to FV.bytes(x963),
+                            "device" to FV.s(android.os.Build.MODEL ?: "Android phone"),
+                            "createdAt" to FV.i(System.currentTimeMillis()),
+                        ),
+                        mustNotExist = true,
+                    )
+                    code = candidate
+                    break
+                } catch (e: UsernameTakenException) {
+                    continue // That code exists already: another.
+                }
+            }
+            if (code.isEmpty()) throw LinkException("Couldn't make a code. Try again.")
+            val shown = code.take(4) + "-" + code.drop(4)
+            withContext(Dispatchers.Main) { onCode(shown) }
+            val until = System.currentTimeMillis() + CODE_LIFETIME
+            while (System.currentTimeMillis() < until) {
+                delay(2000)
+                val f = runCatching { FV.fields(Firestore.get("pairings/$code")) }.getOrNull() ?: continue
+                val theirs = FV.data(f, "phoneKey") ?: continue
+                val box = FV.data(f, "box") ?: continue
+                val plain = open(box, theirs, mine.private as ECPrivateKey, myPublic, code)
+                val session = Json.parseToJsonElement(String(plain)) as JsonObject
+                val newUid = session["uid"]?.jsonPrimitive?.content ?: throw LinkException("That didn't work. Try again.")
+                val rt = session["refreshToken"]?.jsonPrimitive?.content ?: throw LinkException("That didn't work. Try again.")
+                // The code goes while this phone can still delete it (it's this phone's own account's).
+                runCatching { Firestore.delete("pairings/$code") }
+                code = ""
+                FirebaseAuth.adopt(newUid, rt)
+                withContext(Dispatchers.Main) { Social.reloadProfile() }
+                return@withContext Social.me?.let { "@${it.username}" } ?: "your profile"
+            }
+            throw LinkException("The code expired. Make a new one.")
+        } finally {
+            if (code.isNotEmpty()) withContext(NonCancellable) { runCatching { Firestore.delete("pairings/$code") } }
+        }
+    }
+
+    /** Opens what the other device sent: key agreement with its key, then AES-GCM (nonce + ciphertext + tag). */
+    private fun open(box: ByteArray, theirKey: ByteArray, mine: ECPrivateKey, myPublic: ECPublicKey, code: String): ByteArray {
+        if (theirKey.size != 65 || theirKey[0] != 4.toByte() || box.size < 28) throw LinkException("That didn't work. Try again.")
+        val point = ECPoint(BigInteger(1, theirKey.copyOfRange(1, 33)), BigInteger(1, theirKey.copyOfRange(33, 65)))
+        val theirs = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, myPublic.params))
+        val agreement = KeyAgreement.getInstance("ECDH")
+        agreement.init(mine)
+        agreement.doPhase(theirs, true)
+        val key = hkdf(agreement.generateSecret(), code.toByteArray(), "drift-pairing-v1".toByteArray(), 32)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, box.copyOfRange(0, 12)))
+        return cipher.doFinal(box.copyOfRange(12, box.size))
+    }
+
     /** Upper-case, without the dash or anything that can't be in a code. */
     fun normalize(s: String): String = s.uppercase().filter { it in ALPHABET }.take(8)
 
     suspend fun lookUp(raw: String): Request = withContext(Dispatchers.IO) {
         val code = normalize(raw)
-        if (code.length != 8) throw LinkException("That code wasn't found. Check it against the one on your computer.")
+        if (code.length != 8) throw LinkException("That code wasn't found. Check it against the one on your other device.")
         if (Social.me == null) throw LinkException("Create a Drift profile first. Your library syncs through it.")
         val f = FV.fields(Firestore.get("pairings/$code"))
-            ?: throw LinkException("That code wasn't found. Check it against the one on your computer.")
-        if (FV.data(f, "box") != null) throw LinkException("That code was already used. Make a new one on your computer.")
+            ?: throw LinkException("That code wasn't found. Check it against the one on your other device.")
+        if (FV.data(f, "box") != null) throw LinkException("That code was already used. Make a new one on your other device.")
         val created = FV.long(f, "createdAt") ?: 0
-        if (System.currentTimeMillis() - created > 10 * 60_000) throw LinkException("That code has expired. Make a new one on your computer.")
-        val key = FV.data(f, "desktopKey") ?: throw LinkException("That code wasn't found. Check it against the one on your computer.")
-        Request(code, FV.string(f, "device") ?: "your computer", key)
+        if (System.currentTimeMillis() - created > CODE_LIFETIME) throw LinkException("That code has expired. Make a new one on your other device.")
+        val key = FV.data(f, "desktopKey") ?: throw LinkException("That code wasn't found. Check it against the one on your other device.")
+        Request(code, FV.string(f, "device") ?: "this device", key)
     }
 
     suspend fun link(r: Request) = withContext(Dispatchers.IO) {
@@ -70,7 +153,7 @@ object ComputerLink {
         val myPublic = mine.public as ECPublicKey
 
         // The computer's key: 0x04, then X and Y (32 bytes each).
-        if (desktopKey.size != 65 || desktopKey[0] != 4.toByte()) throw LinkException("That code wasn't found. Check it against the one on your computer.")
+        if (desktopKey.size != 65 || desktopKey[0] != 4.toByte()) throw LinkException("That code wasn't found. Check it against the one on your other device.")
         val point = ECPoint(BigInteger(1, desktopKey.copyOfRange(1, 33)), BigInteger(1, desktopKey.copyOfRange(33, 65)))
         val theirs = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, myPublic.params))
 

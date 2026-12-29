@@ -150,6 +150,13 @@ object Social {
         }
     }
 
+    /** Signed in as another profile (taken from another device): load it and its library. */
+    suspend fun reloadProfile() {
+        status = Status.LOADING
+        bootstrap()
+        PodcastSync.syncNow()
+    }
+
     /** Reloads your profile (following list, settings) from the server. */
     suspend fun reload(): UserProfile? {
         val uid = me?.id ?: return null

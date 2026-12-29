@@ -213,7 +213,7 @@ fun SettingsScreen() {
                 Column(Modifier.weight(1f)) {
                     Text(me?.name ?: "Create a profile", color = DriftColors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (me != null) "@${me.username} · Profile, link a computer" else "Sync your library and link a computer",
+                        if (me != null) "@${me.username} · Profile, linked devices" else "Sync your library and link your devices",
                         color = DriftColors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -655,6 +655,9 @@ private fun CreateProfile() {
         Text("Shown to friends. Leave it empty to show your username.", color = DriftColors.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
         error?.let { ErrorText(it) }
         Spacer(Modifier.size(18.dp))
+        TextButton(onClick = { Nav.open(Screen.ProfileFromDevice) }, modifier = Modifier.fillMaxWidth()) {
+            Text("I already have a Drift profile on another device", color = DriftColors.accent, fontWeight = FontWeight.SemiBold)
+        }
         BigButton("Create profile", enabled = available == true, working = working) {
             working = true
             error = null
@@ -700,8 +703,11 @@ private fun EditProfile(me: UserProfile) {
         }
         Spacer(Modifier.size(18.dp))
         Group {
-            SettingsRow("Link a computer", "Use your library in Drift on a computer", icon = Icons.Filled.Computer, iconColor = Color(0xFFF5A524)) {
+            SettingsRow("Send my profile to another device", "A computer or a new phone: type the code Drift shows there", icon = Icons.Filled.Computer, iconColor = Color(0xFFF5A524)) {
                 Nav.open(Screen.LinkComputer)
+            }
+            SettingsRow("Use my profile from another device", "New phone? Shows a code to type on your old phone or computer") {
+                Nav.open(Screen.ProfileFromDevice)
             }
         }
         Spacer(Modifier.size(18.dp))
@@ -882,7 +888,7 @@ fun LinkComputerScreen() {
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item { BackBar() }
-        item { PageTitle("Link a computer") }
+        item { PageTitle("Send my profile") }
         item {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val r = request
@@ -890,18 +896,18 @@ fun LinkComputerScreen() {
                     done -> {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = DriftColors.accent, modifier = Modifier.size(44.dp))
                         Text("Linked", color = DriftColors.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("The computer is now signed in to your profile. To unlink, use Settings on the computer.", color = DriftColors.muted, fontSize = 14.sp)
+                        Text("The other device is now signed in to your profile. Your library shows up there in a few seconds.", color = DriftColors.muted, fontSize = 14.sp)
                         BigButton("Done") { Nav.back() }
                     }
                     r != null -> {
                         Icon(Icons.Filled.Computer, contentDescription = null, tint = DriftColors.accent, modifier = Modifier.size(40.dp))
-                        Text("Link ${r.device}?", color = DriftColors.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Send your profile to ${r.device}?", color = DriftColors.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                         Text(
-                            "It gets your Drift profile and library: playlists, albums, liked songs and followed artists, kept in sync both ways. Only link computers you use.",
+                            "It gets your Drift profile and library: playlists, albums, liked songs and followed artists, kept in sync both ways. Only send it to devices you use.",
                             color = DriftColors.muted, fontSize = 14.sp,
                         )
                         error?.let { ErrorText(it) }
-                        BigButton("Link", working = working) {
+                        BigButton("Send my profile", working = working) {
                             working = true
                             error = null
                             scope.launch {
@@ -909,7 +915,7 @@ fun LinkComputerScreen() {
                                     ComputerLink.link(r)
                                     done = true
                                 } catch (e: Exception) {
-                                    error = e.message ?: "Couldn't link the computer."
+                                    error = e.message ?: "Couldn't send your profile."
                                 }
                                 working = false
                             }
@@ -920,7 +926,7 @@ fun LinkComputerScreen() {
                     }
                     else -> {
                         Text(
-                            "Open Drift on your computer, go to Settings → Phone & connections and choose Link your phone. Type the code it shows.",
+                            "Type the code Drift shows on the other device: a computer (Settings → Phone & connections → Link your phone) or a new phone (Use my profile from another device). Codes work for 30 minutes.",
                             color = DriftColors.text2, fontSize = 15.sp,
                         )
                         OutlinedTextField(
@@ -938,6 +944,69 @@ fun LinkComputerScreen() {
                         )
                         error?.let { ErrorText(it) }
                         BigButton("Next", enabled = ComputerLink.normalize(code).length == 8, working = working) { lookUp() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: Profile from another device
+
+@Composable
+fun ProfileFromDeviceScreen() {
+    var code by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        code = null
+        error = null
+        try {
+            result = ComputerLink.receive { code = it }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "That didn't work. Try again."
+        }
+    }
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { BackBar() }
+        item { PageTitle("Profile from another device") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val c = code
+                val done = result
+                val problem = error
+                when {
+                    done != null -> {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = DriftColors.accent, modifier = Modifier.size(44.dp))
+                        Text("This phone now uses $done", color = DriftColors.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Your library is syncing in. It can take a moment to show everything.", color = DriftColors.muted, fontSize = 14.sp)
+                        BigButton("Done") { Nav.back() }
+                    }
+                    problem != null -> {
+                        ErrorText(problem)
+                        BigButton("Make a new code") { attempt++ }
+                    }
+                    c == null -> CircularProgressIndicator(color = DriftColors.accent)
+                    else -> {
+                        Text(
+                            "On the device that has your profile, type this code in Drift:
+• Phone: Settings → Send my profile to another device
+• Computer: Settings → Phone & connections → Link a phone",
+                            color = DriftColors.text2, fontSize = 15.sp,
+                        )
+                        Text(
+                            c, color = DriftColors.text, fontSize = 38.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().background(DriftColors.surface, RoundedCornerShape(14.dp)).padding(vertical = 18.dp),
+                        )
+                        Text("Waiting for your other device… (the code works for 30 minutes)", color = DriftColors.muted, fontSize = 13.sp)
+                        Text(
+                            "This phone then uses the same profile as that device: playlists, liked songs, followed artists, podcasts and friends come over. Downloads and settings stay as they are on this phone.",
+                            color = DriftColors.muted, fontSize = 12.sp,
+                        )
                     }
                 }
             }

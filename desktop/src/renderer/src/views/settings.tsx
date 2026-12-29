@@ -362,7 +362,7 @@ function SendProfileToPhone(): JSX.Element {
   const clean = code.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 8)
   if (!open) {
     return (
-      <Row title="Link a phone" detail="New copy of Drift on a phone? Choose “Use my profile from my computer” there, then type the code it shows here.">
+      <Row title="Link a phone" detail="New phone or a new copy of Drift? Choose “Use my profile from another device” there, then type the code it shows here (it works for 30 minutes).">
         <button className="btn" onClick={() => setOpen(true)}>
           <Icon name="phone" size={14} /> Link a phone
         </button>

@@ -141,6 +141,7 @@ private fun Page(screen: Screen) {
         Screen.Settings -> SettingsScreen()
         Screen.Account -> AccountScreen()
         Screen.LinkComputer -> LinkComputerScreen()
+        Screen.ProfileFromDevice -> ProfileFromDeviceScreen()
         Screen.Storage -> StorageScreen()
         is Screen.Import -> ImportScreen(screen.link)
         is Screen.GenreSplit -> GenreSplitScreen(screen.id)

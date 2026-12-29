@@ -208,7 +208,7 @@ struct OnboardingView: View {
                 .disabled(check != .available || saving)
                 .opacity(check == .available ? 1 : 0.5)
 
-                Button("I already have a profile on my computer") { fromComputer = true }
+                Button("I already have a Drift profile on another device") { fromComputer = true }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
                     .frame(minHeight: 36)

@@ -442,7 +442,7 @@ export async function startPairing(): Promise<void> {
       }
     }
     if (!code) throw new Error('Couldn’t make a code. Try again.')
-    const expires = Date.now() + 10 * 60_000
+    const expires = Date.now() + 30 * 60_000
     setPairing({ phase: 'waiting', code: `${code.slice(0, 4)}-${code.slice(4)}`, expires })
 
     while (run === pairingRun && Date.now() < expires) {
@@ -504,7 +504,7 @@ export async function sendProfileToPhone(raw: string): Promise<string> {
   const doc = await db.get(`pairings/${code}`).catch(() => undefined)
   if (!doc) throw new Error('That code wasn’t found. Check it against the one on your phone.')
   if (FV.data(doc.fields, 'box')) throw new Error('That code was already used. Make a new one on your phone.')
-  if (Date.now() - Number(FV.int(doc.fields, 'createdAt') ?? 0) > 10 * 60_000) throw new Error('That code has expired. Make a new one on your phone.')
+  if (Date.now() - Number(FV.int(doc.fields, 'createdAt') ?? 0) > 30 * 60_000) throw new Error('That code has expired. Make a new one on your phone.')
   if (FV.string(doc.fields, 'owner') === auth.uid) throw new Error('That phone already uses this profile.')
   const phoneKey = FV.data(doc.fields, 'desktopKey')
   if (!phoneKey) throw new Error('That code wasn’t found. Check it against the one on your phone.')

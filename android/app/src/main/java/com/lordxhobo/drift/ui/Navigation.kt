@@ -20,6 +20,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Account : Screen
     data object LinkComputer : Screen
+    data object ProfileFromDevice : Screen
     data object Storage : Screen
     data object PlaybackSettings : Screen
     data object Equalizer : Screen

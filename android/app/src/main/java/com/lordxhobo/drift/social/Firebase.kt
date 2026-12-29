@@ -125,6 +125,26 @@ object FirebaseAuth {
         prefs.edit().putString("uid", uid).putString("refreshToken", refresh).apply()
     }
 
+    /**
+     * Uses a sign-in another device gave this one (your profile from another device): checked with
+     * Firebase first, then kept in place of this phone's own.
+     */
+    @Synchronized
+    fun adopt(newUid: String, newRefresh: String) {
+        val before = uid to refreshToken
+        uid = newUid
+        refreshToken = newRefresh
+        idToken = null
+        expiry = 0
+        try {
+            refresh(newRefresh)
+        } catch (e: Exception) {
+            uid = before.first
+            refreshToken = before.second
+            throw e
+        }
+    }
+
     /** Forget this phone's account (used when deleting the profile). */
     @Synchronized
     fun forget() {

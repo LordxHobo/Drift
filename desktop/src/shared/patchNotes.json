@@ -2,6 +2,25 @@
   "_about": "What's new, shown once after an update on the phone and the computer. Newest first; add an entry with every build. platforms: ios, desktop (leave out for both), android (Android shows only notes marked android).",
   "entries": [
     {
+      "id": 101,
+      "date": "2026-12-29",
+      "title": "Move your profile phone to phone",
+      "notes": [
+        {
+          "text": "No computer needed to move your profile to a new phone: on the new phone choose “Use my profile from another device” and type the code it shows on your old phone, under Send my profile to another device. Codes now work for 30 minutes.",
+          "platforms": ["ios", "android"]
+        },
+        {
+          "text": "A new Android phone can now take your profile from another device too, right from the profile setup screen.",
+          "platforms": ["android"]
+        },
+        {
+          "text": "Link codes now work for 30 minutes instead of 10.",
+          "platforms": ["desktop"]
+        }
+      ]
+    },
+    {
       "id": 100,
       "date": "2026-12-29",
       "title": "Bring your downloads along",

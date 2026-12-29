@@ -101,7 +101,7 @@ struct SettingsView: View {
                     Text(SocialStore.shared.me?.name ?? "Create a profile")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(SocialStore.shared.me.map { "@\($0.username) · Profile, linked computer" } ?? "Sync your library and link a computer")
+                    Text(SocialStore.shared.me.map { "@\($0.username) · Profile, linked devices" } ?? "Sync your library and link your devices")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
                 }
@@ -426,14 +426,14 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         }
 
-        section("Computer") {
+        section("Devices") {
             Button {
                 linkComputer = true
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Link a computer").font(.system(size: 15, weight: .semibold))
-                        Text("Use your library in Drift for Windows, Mac or Linux. Type the code the computer shows.")
+                        Text("Send my profile to another device").font(.system(size: 15, weight: .semibold))
+                        Text("A computer or a new phone: type the code Drift shows there, and it gets your profile and library.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.muted)
                     }
@@ -449,8 +449,8 @@ struct SettingsView: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Use my profile from my computer").font(.system(size: 15, weight: .semibold))
-                        Text("A new copy of Drift on this phone? Take the profile (and library) your computer is linked to.")
+                        Text("Use my profile from another device").font(.system(size: 15, weight: .semibold))
+                        Text("New phone or a new copy of Drift? Shows a code to type on your old phone or your computer.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.muted)
                     }

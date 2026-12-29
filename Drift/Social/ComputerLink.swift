@@ -19,9 +19,9 @@ enum ComputerLink {
 
         var errorDescription: String? {
             switch self {
-            case .notFound: return "That code wasn't found. Check it against the one on your computer."
-            case .expired: return "That code has expired. Make a new one on your computer."
-            case .used: return "That code was already used. Make a new one on your computer."
+            case .notFound: return "That code wasn't found. Check it against the one on your other device."
+            case .expired: return "That code has expired. Make a new one on your other device."
+            case .used: return "That code was already used. Make a new one on your other device."
             case .noProfile: return "Create a Drift profile first (Settings → Profile). Your library syncs through it."
             }
         }
@@ -42,10 +42,10 @@ enum ComputerLink {
               let f = doc["fields"] as? [String: Any] else { throw LinkError.notFound }
         if FV.data(f, "box") != nil { throw LinkError.used }
         let created = Double(FV.int(f, "createdAt") ?? 0) / 1000
-        if Date().timeIntervalSince1970 - created > 10 * 60 { throw LinkError.expired }
+        if Date().timeIntervalSince1970 - created > 30 * 60 { throw LinkError.expired }
         guard let keyData = FV.data(f, "desktopKey"),
               let key = try? P256.KeyAgreement.PublicKey(x963Representation: keyData) else { throw LinkError.notFound }
-        return Request(code: code, device: FV.string(f, "device") ?? "your computer", key: key)
+        return Request(code: code, device: FV.string(f, "device") ?? "this device", key: key)
     }
 
     static func link(_ r: Request) async throws {
@@ -112,7 +112,7 @@ final class ProfileFromComputer {
             guard !code.isEmpty else { throw ComputerLink.LinkError.notFound }
             guard run == me else { try? await Firestore.delete("pairings/\(code)"); return }
             phase = .waiting("\(code.prefix(4))-\(code.dropFirst(4))")
-            let until = Date().addingTimeInterval(10 * 60)
+            let until = Date().addingTimeInterval(30 * 60)
             while run == me, Date() < until {
                 try? await Task.sleep(for: .seconds(2))
                 guard run == me else { break }
@@ -154,7 +154,7 @@ struct ProfileFromComputerSheet: View {
                 case .idle, .starting:
                     ProgressView().tint(accent).frame(maxWidth: .infinity).padding(.top, 40)
                 case .waiting(let code):
-                    Text("On your computer, open Drift's Settings → Phone & connections and choose **Link a phone**. Type this code there:")
+                    Text("On the device that has your profile, type this code in Drift:\n• **iPhone**: Settings → Devices → Send my profile to another device\n• **Android**: Settings → Profile → Send my profile to another device\n• **Computer**: Settings → Phone & connections → Link a phone")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.text2)
                     Text(code)
@@ -166,11 +166,11 @@ struct ProfileFromComputerSheet: View {
                         .textSelection(.enabled)
                     HStack(spacing: 8) {
                         ProgressView().tint(Theme.muted)
-                        Text("Waiting for your computer… (the code works for 10 minutes)")
+                        Text("Waiting for your other device… (the code works for 30 minutes)")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.muted)
                     }
-                    Text("This phone then uses the same profile as your computer: your playlists, liked songs, followed artists, podcasts and friends come over. Downloads and settings stay as they are on this phone.")
+                    Text("This phone then uses the same profile as that device: your playlists, liked songs, followed artists, podcasts and friends come over. Downloads and settings stay as they are on this phone.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.muted)
                 case .receiving:
@@ -196,7 +196,7 @@ struct ProfileFromComputerSheet: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Profile from your computer")
+            .navigationTitle("Profile from another device")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -240,7 +240,7 @@ struct LinkComputerSheet: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Link a computer")
+            .navigationTitle("Send my profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -252,7 +252,7 @@ struct LinkComputerSheet: View {
 
     private var enterCode: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Open Drift on your computer, go to Settings and choose Link your phone. Type the code it shows.")
+            Text("Type the code Drift shows on the other device: a computer (Settings → Link your phone) or a new phone (Use my profile from another device). Codes work for 30 minutes.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.text2)
             TextField("ABCD-EFGH", text: Binding(
@@ -292,12 +292,12 @@ struct LinkComputerSheet: View {
 
     private func confirm(_ r: ComputerLink.Request) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "desktopcomputer")
+            Image(systemName: r.device.lowercased().contains("phone") || r.device.lowercased().contains("android") || r.device.lowercased().contains("pixel") || r.device.lowercased().contains("galaxy") ? "iphone" : "desktopcomputer")
                 .font(.system(size: 40))
                 .foregroundStyle(accent)
-            Text("Link \(r.device)?")
+            Text("Send your profile to \(r.device)?")
                 .font(.system(size: 22, weight: .heavy))
-            Text("It gets your Drift profile and library: playlists, albums, liked songs and followed artists, kept in sync both ways. Only link computers you use.")
+            Text("It gets your Drift profile and library: playlists, albums, liked songs and followed artists, kept in sync both ways. Only send it to devices you use.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
             if let error { errorText(error) }
@@ -344,7 +344,7 @@ struct LinkComputerSheet: View {
                 .foregroundStyle(accent)
             Text("Linked")
                 .font(.system(size: 22, weight: .heavy))
-            Text("Your library shows up on the computer in a few seconds. To unlink, use Settings on the computer.")
+            Text("Your library shows up on the other device in a few seconds.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.muted)
         }
